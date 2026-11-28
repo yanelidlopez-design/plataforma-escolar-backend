@@ -225,3 +225,76 @@ class Usuarios(models.Model):
         from django.contrib.auth.hashers import make_password
         self.clave_hash = make_password(raw_password)
 
+
+class BuzonSoporte(models.Model):
+    """
+    Buzón de Sugerencias, Reporte de Averías y Registro de Errores en Producción.
+    Permite a usuarios reportar incidencias y al administrador gestionar su resolución.
+    """
+
+    TIPO_CHOICES = [
+        ('SUGERENCIA', 'Sugerencia de Mejora'),
+        ('AVERIA', 'Reporte de Avería / Falla'),
+        ('ERROR_SISTEMA', 'Error de Sistema'),
+    ]
+
+    ESTADO_CHOICES = [
+        ('PENDIENTE', 'Pendiente'),
+        ('EN_REVISION', 'En Revisión'),
+        ('RESUELTO', 'Resuelto'),
+    ]
+
+    id_buzon = models.AutoField(primary_key=True, db_column='id_buzon')
+    tipo = models.CharField(
+        max_length=20,
+        choices=TIPO_CHOICES,
+        default='SUGERENCIA',
+        db_column='tipo',
+    )
+    asunto = models.CharField(max_length=200, db_column='asunto')
+    descripcion = models.TextField(db_column='descripcion')
+    url_origen = models.CharField(
+        max_length=500,
+        blank=True,
+        null=True,
+        db_column='url_origen',
+    )
+    traza_error = models.TextField(
+        blank=True,
+        null=True,
+        db_column='traza_error',
+    )
+    usuario = models.ForeignKey(
+        'Usuarios',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        db_constraint=False,
+        db_column='id_usuario',
+    )
+    estado = models.CharField(
+        max_length=20,
+        choices=ESTADO_CHOICES,
+        default='PENDIENTE',
+        db_column='estado',
+    )
+    respuesta_admin = models.TextField(
+        blank=True,
+        null=True,
+        db_column='respuesta_admin',
+    )
+    fecha_creacion = models.DateTimeField(
+        auto_now_add=True,
+        db_column='fecha_creacion',
+    )
+
+    class Meta:
+        managed = True
+        db_table = 'buzon_soporte'
+        verbose_name = 'Buzón de Soporte'
+        verbose_name_plural = 'Buzón de Soporte'
+        ordering = ['-fecha_creacion']
+
+    def __str__(self):
+        return f'{self.get_tipo_display()} - {self.asunto} ({self.get_estado_display()})'
+

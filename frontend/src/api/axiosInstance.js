@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { reportarErrorSistema } from './buzon';
 
 /**
  * axiosInstance - Instancia configurada de axios para consumir la API Django.
@@ -26,11 +27,32 @@ axiosInstance.interceptors.request.use(
   (error) => Promise.reject(error)
 );
 
-// Interceptor para manejar errores de autenticación (401)
+// Interceptor para manejar errores de autenticación (401) y errores 500
 axiosInstance.interceptors.response.use(
   (response) => response,
   async (error) => {
     const request = error.config;
+
+    // --- Manejo de errores 500: reporte silencioso al buzón de soporte ---
+    if (
+      error.response?.status === 500 &&
+      request &&
+      !request.url.includes('/core/buzon/')
+    ) {
+      try {
+        await reportarErrorSistema({
+          tipo: 'ERROR_SISTEMA',
+          asunto: `Error 500 en ${request.method?.toUpperCase() || 'GET'} ${request.url}`,
+          descripcion: error.message || 'Error interno del servidor (500)',
+          url_origen: window.location.href,
+          traza_error: `User-Agent: ${navigator.userAgent}\nEndpoint: ${request.url}\nStatus: 500\nFecha: ${new Date().toISOString()}`,
+        });
+      } catch (e) {
+        // Si falla el reporte silencioso, no interrumpir la respuesta principal
+      }
+    }
+
+    // --- Manejo de errores de autenticación (401) ---
     if (error.response?.status === 401 && request && !request._retry) {
       const refreshToken = localStorage.getItem('refresh_token');
       if (refreshToken) {

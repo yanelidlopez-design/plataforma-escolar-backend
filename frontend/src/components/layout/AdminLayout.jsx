@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Outlet } from 'react-router-dom';
 import { Menu } from 'lucide-react';
 import Sidebar from './Sidebar';
+import BotonBuzonFlotante from '../buzon/BotonBuzonFlotante';
 
 /**
  * AdminLayout - Layout principal con navegación lateral.
@@ -37,6 +38,7 @@ export default function AdminLayout() {
         </button>
         <main className="min-h-screen bg-gray-50 p-6 pt-16 md:p-8">
           <Outlet />
+          <BotonBuzonFlotante />
         </main>
       </div>
     </div>

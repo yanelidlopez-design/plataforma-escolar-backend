@@ -14,6 +14,7 @@ import {
   ChevronRight,
   ShieldAlert,
   KeyRound,
+  List,
 } from 'lucide-react';
 import PasswordChangeModal from '../common/PasswordChangeModal';
 
@@ -41,6 +42,7 @@ export default function Sidebar({
     { path: '/admin/dashboard/calificaciones', icon: FileText, label: 'Calificaciones' },
     { path: '/admin/dashboard/configuracion-enlace', icon: ShieldAlert, label: 'Config. Enlaces' },
     { path: '/admin/dashboard/reportes', icon: BarChart3, label: 'Reportes' },
+    { path: '/admin/dashboard/buzon', icon: List, label: 'Buzón y Soporte' },
   ];
 
   return (

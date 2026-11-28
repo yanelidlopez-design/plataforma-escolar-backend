@@ -6,7 +6,8 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ObjectDoesNotExist, ValidationError as DjangoValidationError
 from .models import (
     Direcciones, ConfiguracionPlantel, PeriodosAcademicos,
-    NivelesEducativos, Turnos, GradosAcademicos, Secciones, Usuarios
+    NivelesEducativos, Turnos, GradosAcademicos, Secciones, Usuarios,
+    BuzonSoporte,
 )
 
 
@@ -131,6 +132,50 @@ class ConfirmarRestablecimientoSerializer(RestablecerContrasenaSerializer):
 
 # JWT Custom Serializer
 User = get_user_model()
+
+
+class BuzonSoporteSerializer(serializers.ModelSerializer):
+    """Serializer para el modelo BuzonSoporte."""
+
+    usuario_nombre = serializers.SerializerMethodField(read_only=True)
+
+    class Meta:
+        model = BuzonSoporte
+        fields = [
+            'id_buzon',
+            'tipo',
+            'asunto',
+            'descripcion',
+            'url_origen',
+            'traza_error',
+            'usuario',
+            'usuario_nombre',
+            'estado',
+            'respuesta_admin',
+            'fecha_creacion',
+        ]
+        read_only_fields = ['id_buzon', 'fecha_creacion', 'usuario', 'estado', 'respuesta_admin']
+
+    def get_usuario_nombre(self, obj):
+        if obj.usuario:
+            return obj.usuario.nombre_usuario
+        return None
+
+
+class BuzonSoporteCreateSerializer(serializers.ModelSerializer):
+    """Serializer para creación de reportes desde el buzón (público o autenticado)."""
+
+    class Meta:
+        model = BuzonSoporte
+        fields = ['tipo', 'asunto', 'descripcion', 'url_origen', 'traza_error']
+
+
+class BuzonSoporteUpdateSerializer(serializers.ModelSerializer):
+    """Serializer para actualización por el administrador (estado, respuesta)."""
+
+    class Meta:
+        model = BuzonSoporte
+        fields = ['estado', 'respuesta_admin']
 
 
 class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):

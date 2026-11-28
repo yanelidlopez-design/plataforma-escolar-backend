@@ -17,6 +17,8 @@ from .views import (
     custom_token_logout,
     solicitar_restauracion_contrasena,
     confirmar_restauracion_contrasena,
+    BuzonSoporteListCreateAPIView,
+    BuzonSoporteDetailAPIView,
 )
 
 router = DefaultRouter()
@@ -39,5 +41,7 @@ urlpatterns = [
     path('asistencia/<str:token>/', asistencia_publica_redirect, name='asistencia-publica-redirect'),
     path('asistencia-publica/publico/<str:token>/', asistencia_publica_token, name='asistencia-publica-token'),
     path('asistencia-publica/publico/', asistencia_publica_token, name='asistencia-publica-token-query'),
+    path('buzon/', BuzonSoporteListCreateAPIView.as_view(), name='buzon-list-create'),
+    path('buzon/<int:pk>/', BuzonSoporteDetailAPIView.as_view(), name='buzon-detail'),
     path('', include(router.urls)),
 ]

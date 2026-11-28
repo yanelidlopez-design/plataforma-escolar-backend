@@ -8,6 +8,7 @@ import Asistencia from './pages/Asistencia';
 import Calificaciones from './pages/Calificaciones';
 import ConfiguracionEnlace from './pages/ConfiguracionEnlace';
 import Reportes from './pages/Reportes';
+import BuzonAdmin from './pages/BuzonAdmin';
 import Login from './pages/Login';
 import RecuperarContrasena from './pages/RecuperarContrasena';
 import InscripcionExterna from './pages/InscripcionExterna';
@@ -53,6 +54,7 @@ function App() {
         <Route path="calificaciones" element={<Calificaciones />} />
         <Route path="configuracion-enlace" element={<ConfiguracionEnlace />} />
         <Route path="reportes" element={<Reportes />} />
+        <Route path="buzon" element={<BuzonAdmin />} />
       </Route>
 
       {/* Redirección raíz al dashboard si está autenticado, si no al login */}

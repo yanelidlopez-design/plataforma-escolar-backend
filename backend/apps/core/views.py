@@ -21,7 +21,8 @@ from rest_framework_simplejwt.views import TokenObtainPairView
 from drf_yasg.utils import swagger_auto_schema
 from .models import (
     Direcciones, ConfiguracionPlantel, PeriodosAcademicos,
-    NivelesEducativos, Turnos, GradosAcademicos, Secciones, Usuarios
+    NivelesEducativos, Turnos, GradosAcademicos, Secciones, Usuarios,
+    BuzonSoporte,
 )
 from .serializers import (
     DireccionesSerializer, ConfiguracionPlantelSerializer, PeriodosAcademicosSerializer,
@@ -29,6 +30,9 @@ from .serializers import (
     SeccionesSerializer, UsuariosSerializer, CambioContrasenaSerializer,
     SolicitarRestablecimientoSerializer, ConfirmarRestablecimientoSerializer,
     CustomTokenObtainPairSerializer,
+    BuzonSoporteSerializer,
+    BuzonSoporteCreateSerializer,
+    BuzonSoporteUpdateSerializer,
 )
 
 # Permisos globales para los conjuntos de vistas de control del plantel
@@ -493,3 +497,119 @@ def asistencia_publica_redirect(request, token):
     """Redirige al frontend a la página de toma de asistencia pública."""
     public_url = f"{settings.FRONTEND_URL.rstrip('/')}/asistencia/{token}"
     return redirect(public_url)
+
+
+# ---------------------------------------------------------------------------
+# Buzón de Soporte - Vistas API
+# ---------------------------------------------------------------------------
+
+from rest_framework.generics import ListCreateAPIView, RetrieveUpdateDestroyAPIView
+from rest_framework.filters import SearchFilter, OrderingFilter
+from django.db import transaction
+import traceback
+
+
+class BuzonSoporteListCreateAPIView(ListCreateAPIView):
+    """
+    GET /api/core/buzon/   → Listar reportes (filtrable por tipo, estado)
+    POST /api/core/buzon/  → Crear un nuevo reporte (autenticado o público)
+    """
+    queryset = BuzonSoporte.objects.all()
+    serializer_class = BuzonSoporteSerializer
+    filter_backends = [SearchFilter, OrderingFilter]
+    search_fields = ['asunto', 'descripcion', 'tipo', 'estado']
+    ordering_fields = ['fecha_creacion', 'estado', 'tipo']
+    ordering = ['-fecha_creacion']
+
+    def get_permissions(self):
+        if self.request.method == 'POST':
+            return [permissions.AllowAny()]
+        return [EsAdministrador()]
+
+    def get_serializer_class(self):
+        if self.request.method == 'POST':
+            return BuzonSoporteCreateSerializer
+        return BuzonSoporteSerializer
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        tipo = self.request.query_params.get('tipo')
+        estado = self.request.query_params.get('estado')
+        if tipo:
+            qs = qs.filter(tipo=tipo)
+        if estado:
+            qs = qs.filter(estado=estado)
+        return qs
+
+    def perform_create(self, serializer):
+        user = self.request.user if self.request.user and self.request.user.is_authenticated else None
+        serializer.save(usuario=user)
+
+
+class BuzonSoporteDetailAPIView(RetrieveUpdateDestroyAPIView):
+    """
+    GET    /api/core/buzon/<pk>/   → Detalle de un reporte
+    PATCH  /api/core/buzon/<pk>/   → Actualizar estado / respuesta (solo admin)
+    DELETE /api/core/buzon/<pk>/   → Eliminar reporte (solo admin)
+    """
+    queryset = BuzonSoporte.objects.all()
+    serializer_class = BuzonSoporteSerializer
+    permission_classes = [EsAdministrador]
+
+    def get_serializer_class(self):
+        if self.request.method == 'PATCH':
+            return BuzonSoporteUpdateSerializer
+        return BuzonSoporteSerializer
+
+
+# ---------------------------------------------------------------------------
+# Manejador de excepciones DRF - Captura automática de errores 500
+# ---------------------------------------------------------------------------
+
+def buzon_soporte_exception_handler(exc, context):
+    """
+    Manejador de excepciones personalizado para DRF.
+    Cuando ocurre un error 500 no controlado en producción (not DEBUG),
+    guarda automáticamente un registro en BuzonSoporte con tipo='ERROR_SISTEMA',
+    sin interrumpir la respuesta HTTP.
+    """
+    response = None
+    try:
+        from rest_framework.views import exception_handler as drf_exception_handler
+        response = drf_exception_handler(exc, context)
+    except Exception:
+        pass
+
+    # Si es un error 500 y no estamos en DEBUG, registrar en el buzón
+    if response is not None and response.status_code == 500 and not settings.DEBUG:
+        request = context.get('request')
+        if request:
+            # Evitar bucles infinitos: no registrar errores del propio endpoint del buzón
+            path = request.get_full_path()
+            if '/core/buzon/' in path:
+                return response
+
+            usuario = None
+            try:
+                if request.user and request.user.is_authenticated:
+                    usuario = request.user
+            except Exception:
+                pass
+
+            traza = traceback.format_exc()
+            try:
+                with transaction.atomic():
+                    BuzonSoporte.objects.create(
+                        tipo='ERROR_SISTEMA',
+                        asunto=f'Error 500 en {request.method} {path}',
+                        descripcion=str(exc) or 'Error interno del servidor',
+                        url_origen=path,
+                        traza_error=traza,
+                        usuario=usuario,
+                        estado='PENDIENTE',
+                    )
+            except Exception:
+                # Si falla el guardado en el buzón, no hacer nada para no romper la respuesta
+                pass
+
+    return response

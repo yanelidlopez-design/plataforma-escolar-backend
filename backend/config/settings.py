@@ -196,6 +196,7 @@ REST_FRAMEWORK = {
         'rest_framework.authentication.SessionAuthentication',
         'rest_framework.authentication.BasicAuthentication',
     ],
+    'EXCEPTION_HANDLER': 'apps.core.views.buzon_soporte_exception_handler',
 }
 
 # Modelo de usuario personalizado (core.Usuarios, no auth.User)
