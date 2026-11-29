@@ -10,6 +10,7 @@ from .views import (
     SeccionesViewSet,
     UsuariosViewSet,
     ConfiguracionAsistenciaPublicaViewSet,
+    RegistroPublicoPersonalViewSet,
     asistencia_publica_link,
     asistencia_publica_redirect,
     asistencia_publica_token,
@@ -19,6 +20,8 @@ from .views import (
     confirmar_restauracion_contrasena,
     BuzonSoporteListCreateAPIView,
     BuzonSoporteDetailAPIView,
+    registro_publico_personal_token,
+    registro_publico_personal_registrar,
 )
 
 router = DefaultRouter()
@@ -31,6 +34,7 @@ router.register(r'grados', GradosAcademicosViewSet)
 router.register(r'secciones', SeccionesViewSet)
 router.register(r'usuarios', UsuariosViewSet)
 router.register(r'asistencia-publica', ConfiguracionAsistenciaPublicaViewSet)
+router.register(r'registro-publico-personal', RegistroPublicoPersonalViewSet, basename='registro-publico-personal')
 
 urlpatterns = [
     path('token/', CustomTokenObtainPairView.as_view()),
@@ -43,5 +47,8 @@ urlpatterns = [
     path('asistencia-publica/publico/', asistencia_publica_token, name='asistencia-publica-token-query'),
     path('buzon/', BuzonSoporteListCreateAPIView.as_view(), name='buzon-list-create'),
     path('buzon/<int:pk>/', BuzonSoporteDetailAPIView.as_view(), name='buzon-detail'),
+    path('registro-publico-personal/publico/<str:token>/', registro_publico_personal_token, name='registro-publico-personal-token'),
+    path('registro-publico-personal/publico/', registro_publico_personal_token, name='registro-publico-personal-token-query'),
+    path('registro-publico-personal/registrar/', registro_publico_personal_registrar, name='registro-publico-personal-registrar'),
     path('', include(router.urls)),
 ]

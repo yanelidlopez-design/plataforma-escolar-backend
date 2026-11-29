@@ -24,6 +24,7 @@ from .models import (
     NivelesEducativos, Turnos, GradosAcademicos, Secciones, Usuarios,
     BuzonSoporte,
 )
+from apps.personal.models import RegistroPublicoPersonal, Profesores
 from .serializers import (
     DireccionesSerializer, ConfiguracionPlantelSerializer, PeriodosAcademicosSerializer,
     NivelesEducativosSerializer, TurnosSerializer, GradosAcademicosSerializer,
@@ -33,6 +34,9 @@ from .serializers import (
     BuzonSoporteSerializer,
     BuzonSoporteCreateSerializer,
     BuzonSoporteUpdateSerializer,
+    RegistroPublicoPersonalSerializer,
+    RegistroPublicoPersonalTokenSerializer,
+    RegistroPersonalCreateSerializer,
 )
 
 # Permisos globales para los conjuntos de vistas de control del plantel
@@ -563,8 +567,195 @@ class BuzonSoporteDetailAPIView(RetrieveUpdateDestroyAPIView):
 
 
 # ---------------------------------------------------------------------------
-# Manejador de excepciones DRF - Captura automática de errores 500
+# Registro Público de Personal - Vistas API
 # ---------------------------------------------------------------------------
+
+from rest_framework.viewsets import ViewSet
+from rest_framework.decorators import action
+
+
+class RegistroPublicoPersonalViewSet(ViewSet):
+    """CRUD administrativo para enlaces de registro público de personal."""
+
+    permission_classes = [EsAdministrador]
+
+    def list(self, request):
+        enlaces = RegistroPublicoPersonal.objects.all()
+        serializer = RegistroPublicoPersonalSerializer(enlaces, many=True)
+        return Response(serializer.data)
+
+    def create(self, request):
+        serializer = RegistroPublicoPersonalSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        enlace = serializer.save()
+        return Response(
+            RegistroPublicoPersonalSerializer(enlace).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+    def retrieve(self, request, pk=None):
+        try:
+            enlace = RegistroPublicoPersonal.objects.get(pk=pk)
+        except RegistroPublicoPersonal.DoesNotExist:
+            return Response(
+                {'detail': 'Enlace de registro de personal no encontrado.'},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        serializer = RegistroPublicoPersonalSerializer(enlace)
+        return Response(serializer.data)
+
+    def partial_update(self, request, pk=None):
+        try:
+            enlace = RegistroPublicoPersonal.objects.get(pk=pk)
+        except RegistroPublicoPersonal.DoesNotExist:
+            return Response(
+                {'detail': 'Enlace de registro de personal no encontrado.'},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        serializer = RegistroPublicoPersonalSerializer(
+            enlace, data=request.data, partial=True
+        )
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(serializer.data)
+
+    def destroy(self, request, pk=None):
+        try:
+            enlace = RegistroPublicoPersonal.objects.get(pk=pk)
+        except RegistroPublicoPersonal.DoesNotExist:
+            return Response(
+                {'detail': 'Enlace de registro de personal no encontrado.'},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        enlace.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+@swagger_auto_schema(method='get', tags=['Registro Público de Personal'])
+@api_view(['GET'])
+@authentication_classes([])
+@permission_classes([permissions.AllowAny])
+def registro_publico_personal_token(request, token=None):
+    """Endpoint público para validar un token de registro de personal."""
+    tok = token or request.query_params.get('token')
+    if not tok:
+        return Response(
+            {'detail': 'Token de acceso requerido.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    try:
+        enlace = RegistroPublicoPersonal.objects.get(token_acceso=tok)
+    except RegistroPublicoPersonal.DoesNotExist:
+        return Response(
+            {'detail': 'El enlace de registro de personal no existe.'},
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    if not enlace.activo:
+        return Response(
+            {'detail': 'El formulario de registro de personal se encuentra cerrado temporalmente.'},
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    nombre_institucion = 'Plataforma Escolar'
+    municipio = None
+    parroquia = None
+    cdce_estadal = None
+    try:
+        config = ConfiguracionInstitucional.get_solo()
+        if config.nombre_institucion:
+            nombre_institucion = config.nombre_institucion
+        municipio = config.municipio
+        parroquia = config.parroquia
+        cdce_estadal = config.cdce_estadal
+    except Exception:
+        pass
+    categorias_validas = [
+        'Profesor / Docente',
+        'Obrero',
+        'Cocinero / Madre Procesadora',
+        'Administrativo',
+        'Director',
+        'Subdirector',
+        'Coordinador',
+    ]
+    return Response({
+        'valido': True,
+        'token_acceso': enlace.token_acceso,
+        'activo': enlace.activo,
+        'nombre_institucion': nombre_institucion,
+        'municipio': municipio,
+        'parroquia': parroquia,
+        'cdce_estadal': cdce_estadal,
+        'categorias_validas': categorias_validas,
+    }, status=status.HTTP_200_OK)
+
+
+@swagger_auto_schema(method='post', tags=['Registro Público de Personal'])
+@api_view(['POST'])
+@authentication_classes([])
+@permission_classes([permissions.AllowAny])
+def registro_publico_personal_registrar(request):
+    """Endpoint público para registrar personal mediante token válido."""
+    serializer = RegistroPersonalCreateSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    datos = serializer.validated_data
+    cedula = datos['cedula'].strip().upper()
+    primer_nombre = datos['primer_nombre'].strip().title()
+    segundo_nombre = (datos.get('segundo_nombre') or '').strip().title()
+    primer_apellido = datos['primer_apellido'].strip().title()
+    segundo_apellido = (datos.get('segundo_apellido') or '').strip().title()
+    telefono = (datos.get('telefono') or '').strip()
+    correo = (datos.get('correo') or '').strip().lower()
+    cargo = datos['cargo']
+    categoria = (datos.get('categoria') or '').strip().title()
+    if Profesores.objects.filter(cedula=cedula).exists():
+        return Response(
+            {
+                'detail': f'Ya existe un registro de personal con la cédula {cedula}.',
+                'cedula': cedula,
+            },
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    token_valor = request.query_params.get('token') or request.data.get('token')
+    if not token_valor:
+        return Response(
+            {'detail': 'Token de acceso requerido.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    try:
+        enlace = RegistroPublicoPersonal.objects.get(token_acceso=token_valor)
+    except RegistroPublicoPersonal.DoesNotExist:
+        return Response(
+            {'detail': 'El enlace de registro de personal no existe.'},
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    if not enlace.activo:
+        return Response(
+            {'detail': 'El formulario de registro de personal se encuentra cerrado temporalmente.'},
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    try:
+        Profesores.objects.create(
+            cedula=cedula,
+            primer_nombre=primer_nombre,
+            segundo_nombre=segundo_nombre or None,
+            primer_apellido=primer_apellido,
+            segundo_apellido=segundo_apellido or None,
+            telefono=telefono or None,
+            correo=correo or None,
+            cargo=cargo,
+            categoria=categoria or None,
+        )
+    except Exception as exc:
+        return Response(
+            {'detail': f'Error al guardar el registro: {str(exc)}'},
+            status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        )
+    return Response({
+        'detail': 'Registro de personal guardado correctamente.',
+        'cedula': cedula,
+        'nombre_completo': f'{primer_nombre} {segundo_nombre} {primer_apellido} {segundo_apellido}'.strip(),
+        'cargo': cargo,
+    }, status=status.HTTP_201_CREATED)
+
 
 def buzon_soporte_exception_handler(exc, context):
     """

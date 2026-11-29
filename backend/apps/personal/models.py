@@ -1,4 +1,48 @@
+import secrets
+
 from django.db import models
+from django.core.exceptions import ValidationError
+from django.utils import timezone
+
+
+class RegistroPublicoPersonal(models.Model):
+    """
+    Enlace público para el Registro de Personal (similar a Inscripción Externa
+    de alumnos y Asistencia Pública).
+
+    Permite generar un token de acceso que se comparte mediante URL pública
+    (/registro-personal/:token) para que cualquier persona pueda registrar
+    sus datos personales en el plantel educativo.
+    """
+
+    id_config = models.AutoField(primary_key=True, db_column='id_config')
+    activo = models.BooleanField(default=False, db_column='activo')
+    token_acceso = models.CharField(
+        max_length=255,
+        unique=True,
+        db_column='token_acceso',
+        blank=True,
+    )
+    fecha_creacion = models.DateTimeField(
+        auto_now_add=True,
+        db_column='fecha_creacion',
+    )
+
+    class Meta:
+        managed = True
+        db_table = 'registro_publico_personal'
+        verbose_name = 'Registro Público de Personal'
+        verbose_name_plural = 'Registro Público de Personal'
+        ordering = ['-fecha_creacion']
+
+    def save(self, *args, **kwargs):
+        if not self.token_acceso:
+            self.token_acceso = secrets.token_urlsafe(32)
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f'Registro Público Personal - {self.token_acceso[:8]}... - {"Activo" if self.activo else "Inactivo"}'
+
 
 class Profesores(models.Model):
     """

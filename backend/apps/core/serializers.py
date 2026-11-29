@@ -9,6 +9,8 @@ from .models import (
     NivelesEducativos, Turnos, GradosAcademicos, Secciones, Usuarios,
     BuzonSoporte,
 )
+from apps.personal.models import RegistroPublicoPersonal, Profesores
+from apps.academico.models import ConfiguracionInstitucional
 
 
 def _validate_password(value, user=None):
@@ -176,6 +178,48 @@ class BuzonSoporteUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = BuzonSoporte
         fields = ['estado', 'respuesta_admin']
+
+
+# ---------------------------------------------------------------------------
+# Serializers para Registro Público de Personal
+# ---------------------------------------------------------------------------
+
+class RegistroPublicoPersonalSerializer(serializers.ModelSerializer):
+    """Serializer de lectura/escritura para enlaces de registro público de personal."""
+
+    id = serializers.IntegerField(source='id_config', read_only=True)
+
+    class Meta:
+        model = RegistroPublicoPersonal
+        fields = ('id', 'id_config', 'activo', 'token_acceso', 'fecha_creacion')
+        read_only_fields = ('id', 'id_config', 'fecha_creacion', 'token_acceso')
+
+
+class RegistroPublicoPersonalTokenSerializer(serializers.Serializer):
+    """Serializer de respuesta para validación pública de token de registro de personal."""
+
+    valido = serializers.BooleanField()
+    token_acceso = serializers.CharField()
+    activo = serializers.BooleanField()
+    nombre_institucion = serializers.CharField()
+    municipio = serializers.CharField(allow_null=True, allow_blank=True)
+    parroquia = serializers.CharField(allow_null=True, allow_blank=True)
+    cdce_estadal = serializers.CharField(allow_null=True, allow_blank=True)
+    categorias_validas = serializers.ListField(child=serializers.CharField())
+
+
+class RegistroPersonalCreateSerializer(serializers.Serializer):
+    """Serializer para registro público de personal mediante token válido."""
+
+    cedula = serializers.CharField(max_length=20, trim_whitespace=True)
+    primer_nombre = serializers.CharField(max_length=100, trim_whitespace=True)
+    segundo_nombre = serializers.CharField(max_length=100, trim_whitespace=True, required=False, allow_blank=True)
+    primer_apellido = serializers.CharField(max_length=100, trim_whitespace=True)
+    segundo_apellido = serializers.CharField(max_length=100, trim_whitespace=True, required=False, allow_blank=True)
+    telefono = serializers.CharField(max_length=20, trim_whitespace=True, required=False, allow_blank=True)
+    correo = serializers.EmailField(max_length=200, trim_whitespace=True, required=False, allow_blank=True)
+    cargo = serializers.ChoiceField(choices=Profesores.CARGO_CHOICES)
+    categoria = serializers.CharField(max_length=50, trim_whitespace=True, required=False, allow_blank=True)
 
 
 class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
