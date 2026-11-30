@@ -13,6 +13,7 @@ import Login from './pages/Login';
 import RecuperarContrasena from './pages/RecuperarContrasena';
 import InscripcionExterna from './pages/InscripcionExterna';
 import AsistenciaPublica from './pages/AsistenciaPublica';
+import RegistroPersonalPublico from './pages/RegistroPersonalPublico';
 import UrlExternaPublica from './components/urlsExternas/UrlExternaPublica';
 
 /**
@@ -39,6 +40,7 @@ function App() {
       <Route path="/inscripcion-externa/:token" element={<InscripcionExterna />} />
       <Route path="/asistencia-publica/:token" element={<AsistenciaPublica />} />
       <Route path="/asistencia/:token" element={<AsistenciaPublica />} />
+      <Route path="/registro-personal/:token" element={<RegistroPersonalPublico />} />
 
       {/* Rutas protegidas del panel admin bajo /admin/dashboard/* */}
       <Route
