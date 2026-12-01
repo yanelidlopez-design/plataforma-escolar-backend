@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { Card, CardHeader, CardTitle, CardContent } from '../components/common/Card';
 import Modal from '../components/common/Modal';
 import { toast } from 'react-toastify';
-import { Globe, Clock, Layout, Mail, Plus, Copy, ExternalLink, RotateCw, Calendar, CheckCircle, List } from 'lucide-react';
+import { Globe, Clock, Layout, Mail, Plus, Copy, ExternalLink, RotateCw, Calendar, CheckCircle, List, FileText } from 'lucide-react';
 
 // APIs para URLs de inscripción (módulo academico)
 import {
@@ -31,6 +31,14 @@ import {
   validarTokenRegistroPersonal,
 } from '../api/registroPublicoPersonal';
 
+// API para calificación pública (módulo core)
+import {
+  listarEnlacesCalificacionPublica,
+  crearEnlaceCalificacionPublica,
+  actualizarEnlaceCalificacionPublica,
+  eliminarEnlaceCalificacionPublica,
+} from '../api/calificacionPublica';
+
 /** Página unificada para gestionar enlaces de inscripción y asistencia */
 export default function ConfiguracionEnlace() {
   const [activeTab, setActiveTab] = useState('inscripcion');
@@ -49,6 +57,15 @@ export default function ConfiguracionEnlace() {
   const [personalData, setPersonalData] = useState({
     activo: true,
     token_acceso: '',
+  });
+
+  // Calificación Pública
+  const [calificacionEnlaces, setCalificacionEnlaces] = useState([]);
+  const [loadingCalificacion, setLoadingCalificacion] = useState(true);
+  const [calificacionData, setCalificacionData] = useState({
+    activo: true,
+    token_acceso: '',
+    lapso_permitido: null,
   });
 
   const [modalOpen, setModalOpen] = useState(false);
@@ -99,6 +116,10 @@ export default function ConfiguracionEnlace() {
       const personalData = Array.isArray(resPersonal.data) ? resPersonal.data : (resPersonal.data.results || resPersonal.data || []);
       setPersonalEnlaces(personalData);
 
+      const resCalificacion = await listarEnlacesCalificacionPublica();
+      const calificacionDataList = Array.isArray(resCalificacion.data) ? resCalificacion.data : (resCalificacion.data.results || resCalificacion.data || []);
+      setCalificacionEnlaces(calificacionDataList);
+
       const hoyStr = new Date().toISOString().slice(0, 10);
       const enlaceHoy = asistData.find(e => e.activo && (e.fecha_dia === hoyStr || !e.fecha_dia)) || asistData.find(e => e.activo) || null;
       if (enlaceHoy) {
@@ -110,6 +131,7 @@ export default function ConfiguracionEnlace() {
       setLoadingInscripcion(false);
       setLoadingAsistencia(false);
       setLoadingPersonal(false);
+      setLoadingCalificacion(false);
     }
   };
 
@@ -203,7 +225,21 @@ export default function ConfiguracionEnlace() {
     }
   };
 
-  if (loadingInscripcion && loadingAsistencia && loadingPersonal) {
+  const handleEliminarCalificacion = async (id) => {
+    if (!window.confirm('¿Está seguro de que desea eliminar este enlace de calificación pública?')) {
+      return;
+    }
+    try {
+      await eliminarEnlaceCalificacionPublica(id);
+      setCalificacionEnlaces((prev) => prev.filter((e) => (e.id || e.id_config) !== id));
+      toast.success('Enlace de calificación pública eliminado correctamente');
+    } catch (err) {
+      console.error('Error al eliminar enlace de calificación pública:', err);
+      toast.error(err.response?.data?.detail || 'Error al eliminar el enlace de calificación pública');
+    }
+  };
+
+  if (loadingInscripcion && loadingAsistencia && loadingPersonal && loadingCalificacion) {
     return <div className="p-6 text-center text-gray-500">Cargando enlaces...</div>;
   }
 
@@ -243,6 +279,16 @@ export default function ConfiguracionEnlace() {
           }`}
         >
           <List className="w-4 h-4" /> Registro de Personal
+        </button>
+        <button
+          onClick={() => setActiveTab('calificacion')}
+          className={`flex items-center gap-2 px-4 py-2 text-sm font-medium border-b-2 ${
+            activeTab === 'calificacion'
+              ? 'border-primary-600 text-primary-600'
+              : 'border-transparent text-gray-500 hover:text-gray-700'
+          }`}
+        >
+          <FileText className="w-4 h-4" /> Calificaciones
         </button>
       </div>
 
@@ -599,14 +645,141 @@ export default function ConfiguracionEnlace() {
         </div>
       )}
 
-      {/* Modal para inscripción y registro de personal */}
-      <Modal isOpen={modalOpen} onClose={() => setModalOpen(false)} title={type === 'personal' ? (editingId ? 'Editar Enlace de Registro de Personal' : 'Nuevo Enlace de Registro de Personal') : (editingId ? 'Editar Enlace de Inscripción' : 'Nuevo Enlace de Inscripción')}>
+      {activeTab === 'calificacion' && (
+        <div className="space-y-6">
+          <div className="flex justify-between items-start">
+            <div>
+              <h2 className="text-xl font-semibold text-gray-800">Carga Pública de Calificaciones</h2>
+              <p className="text-sm text-gray-500 mt-1">
+                Genere enlaces públicos para que los docentes puedan cargar calificaciones cualitativas y constancias de prosecución sin iniciar sesión.
+              </p>
+            </div>
+            <button
+              onClick={() => {
+                setEditingId(null);
+                setCalificacionData({
+                  activo: true,
+                  token_acceso: '',
+                  lapso_permitido: null,
+                });
+                setModalOpen(true);
+              }}
+              className="flex items-center gap-2 bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700 text-sm"
+            >
+              <Plus className="w-4 h-4" /> Nuevo Enlace
+            </button>
+          </div>
+
+          <Card>
+            <CardContent className="p-4">
+              <div className="space-y-2">
+                {calificacionEnlaces.map((enlace) => {
+                  const enlaceId = enlace.id || enlace.id_config;
+                  const token = enlace.token_acceso;
+                  const urlCompleta = `${window.location.origin}/calificaciones-publica/${token}`;
+                  return (
+                    <div key={enlaceId || token} className="border p-3 rounded-lg bg-white shadow-xs">
+                      <div className="flex justify-between items-start">
+                        <div>
+                          <div className="text-sm font-medium text-gray-800">
+                            Enlace de Carga Pública de Calificaciones
+                          </div>
+                          <div className="text-xs text-gray-500 mt-0.5">
+                            Estado:{' '}
+                            <span className={`font-semibold ${enlace.activo ? 'text-emerald-600' : 'text-gray-500'}`}>
+                              {enlace.activo ? 'Activo' : 'Inactivo'}
+                            </span>
+                            {enlace.lapso_permitido && (
+                              <span className="ml-2 px-1.5 py-0.5 rounded text-[10px] font-medium bg-blue-50 text-blue-700">
+                                Lapso {enlace.lapso_permitido}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <button
+                          onClick={() => {
+                            actualizarEnlaceCalificacionPublica(enlaceId, { activo: !enlace.activo })
+                              .then(() => {
+                                toast.success(`Enlace ${!enlace.activo ? 'activado' : 'desactivado'}`);
+                                cargarDatos();
+                              })
+                              .catch(() => toast.error('Error al cambiar el estado'));
+                          }}
+                          className={`text-xs font-medium hover:underline ${enlace.activo ? 'text-blue-600' : 'text-gray-600'}`}
+                        >
+                          {enlace.activo ? 'Desactivar' : 'Activar'}
+                        </button>
+                        <button
+                          onClick={() => handleEliminarCalificacion(enlaceId)}
+                          className="text-red-600 hover:text-red-800 text-xs font-medium hover:underline"
+                        >
+                          Eliminar
+                        </button>
+                      </div>
+                      <div className="mt-2 flex items-center gap-2 bg-gray-50 p-2 rounded border border-gray-100">
+                        <input
+                          type="text"
+                          readOnly
+                          value={urlCompleta}
+                          className="flex-1 text-xs font-mono text-gray-700 bg-transparent border-0 focus:ring-0 select-all"
+                        />
+                        <button
+                          onClick={() => {
+                            navigator.clipboard.writeText(urlCompleta);
+                            toast.success('Enlace copiado al portapapeles');
+                          }}
+                          className="flex items-center gap-1 bg-gray-200 text-gray-700 hover:bg-gray-300 px-2 py-1 rounded text-xs"
+                          title="Copiar Enlace"
+                        >
+                          <Copy className="w-3 h-3" />
+                        </button>
+                        <a
+                          href={urlCompleta}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-blue-600 hover:text-blue-800 p-1"
+                          title="Abrir enlace"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      </div>
+                    </div>
+                  );
+                })}
+                {calificacionEnlaces.length === 0 && (
+                  <p className="text-gray-500 text-sm text-center py-4">Sin enlaces de calificación pública registrados</p>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {/* Modal para inscripción, registro de personal y calificación pública */}
+      <Modal isOpen={modalOpen} onClose={() => setModalOpen(false)} title={type === 'personal' ? (editingId ? 'Editar Enlace de Registro de Personal' : 'Nuevo Enlace de Registro de Personal') : type === 'calificacion' ? (editingId ? 'Editar Enlace de Calificación Pública' : 'Nuevo Enlace de Calificación Pública') : (editingId ? 'Editar Enlace de Inscripción' : 'Nuevo Enlace de Inscripción')}>
         <div className="space-y-3">
-          <div><label className="block text-sm font-medium text-gray-700">Nombre del Período:</label><input type="text" value={inscripcionData.nombre} onChange={e => setInscripcionData({...inscripcionData, nombre: e.target.value})} placeholder="Ej: Inscripciones 2026-2027" className="w-full border p-2 rounded" /></div>
-          <div><label className="block text-sm font-medium text-gray-700">Fecha de Inicio:</label><input type="datetime-local" value={inscripcionData.fecha_inicio} onChange={e => setInscripcionData({...inscripcionData, fecha_inicio: e.target.value})} className="w-full border p-2 rounded" /></div>
-          <div><label className="block text-sm font-medium text-gray-700">Vigencia Fin:</label><input type="datetime-local" value={inscripcionData.fecha_vigencia_fin} onChange={e => setInscripcionData({...inscripcionData, fecha_vigencia_fin: e.target.value})} className="w-full border p-2 rounded" /></div>
-          <div><label className="block text-sm font-medium text-gray-700">Activo:</label><select value={String(inscripcionData.activo)} onChange={e => setInscripcionData({...inscripcionData, activo: e.target.value === 'true'})} className="w-full border p-2 rounded"><option value="true">Activo</option><option value="false">Inactivo</option></select></div>
-          <div><label className="block text-sm font-medium text-gray-700">Token / Código:</label><input type="text" value={inscripcionData.token_acceso} onChange={e => setInscripcionData({...inscripcionData, token_acceso: e.target.value})} placeholder="Generar automáticamente" className="w-full border p-2 rounded" /></div>
+          {type === 'inscripcion' && (
+            <>
+              <div><label className="block text-sm font-medium text-gray-700">Nombre del Período:</label><input type="text" value={inscripcionData.nombre} onChange={e => setInscripcionData({...inscripcionData, nombre: e.target.value})} placeholder="Ej: Inscripciones 2026-2027" className="w-full border p-2 rounded" /></div>
+              <div><label className="block text-sm font-medium text-gray-700">Fecha de Inicio:</label><input type="datetime-local" value={inscripcionData.fecha_inicio} onChange={e => setInscripcionData({...inscripcionData, fecha_inicio: e.target.value})} className="w-full border p-2 rounded" /></div>
+              <div><label className="block text-sm font-medium text-gray-700">Vigencia Fin:</label><input type="datetime-local" value={inscripcionData.fecha_vigencia_fin} onChange={e => setInscripcionData({...inscripcionData, fecha_vigencia_fin: e.target.value})} className="w-full border p-2 rounded" /></div>
+              <div><label className="block text-sm font-medium text-gray-700">Activo:</label><select value={String(inscripcionData.activo)} onChange={e => setInscripcionData({...inscripcionData, activo: e.target.value === 'true'})} className="w-full border p-2 rounded"><option value="true">Activo</option><option value="false">Inactivo</option></select></div>
+              <div><label className="block text-sm font-medium text-gray-700">Token / Código:</label><input type="text" value={inscripcionData.token_acceso} onChange={e => setInscripcionData({...inscripcionData, token_acceso: e.target.value})} placeholder="Generar automáticamente" className="w-full border p-2 rounded" /></div>
+            </>
+          )}
+          {type === 'personal' && (
+            <>
+              <div><label className="block text-sm font-medium text-gray-700">Activo:</label><select value={String(personalData.activo)} onChange={e => setPersonalData({...personalData, activo: e.target.value === 'true'})} className="w-full border p-2 rounded"><option value="true">Activo</option><option value="false">Inactivo</option></select></div>
+              <div><label className="block text-sm font-medium text-gray-700">Token / Código:</label><input type="text" value={personalData.token_acceso} onChange={e => setPersonalData({...personalData, token_acceso: e.target.value})} placeholder="Generar automáticamente" className="w-full border p-2 rounded" /></div>
+            </>
+          )}
+          {type === 'calificacion' && (
+            <>
+              <div><label className="block text-sm font-medium text-gray-700">Activo:</label><select value={String(calificacionData.activo)} onChange={e => setCalificacionData({...calificacionData, activo: e.target.value === 'true'})} className="w-full border p-2 rounded"><option value="true">Activo</option><option value="false">Inactivo</option></select></div>
+              <div><label className="block text-sm font-medium text-gray-700">Lapso Permitido:</label><select value={calificacionData.lapso_permitido ?? ''} onChange={e => setCalificacionData({...calificacionData, lapso_permitido: e.target.value ? parseInt(e.target.value) : null})} className="w-full border p-2 rounded"><option value="">Todos los lapsos</option><option value="1">Primer Lapso</option><option value="2">Segundo Lapso</option><option value="3">Tercer Lapso</option></select></div>
+              <div><label className="block text-sm font-medium text-gray-700">Token / Código:</label><input type="text" value={calificacionData.token_acceso} onChange={e => setCalificacionData({...calificacionData, token_acceso: e.target.value})} placeholder="Generar automáticamente" className="w-full border p-2 rounded" /></div>
+            </>
+          )}
           <div className="flex gap-2 pt-2">
             <button onClick={() => {
               if (type === 'personal') {
@@ -619,6 +792,19 @@ export default function ConfiguracionEnlace() {
                   })
                   .catch((err) => {
                     toast.error(err.response?.data?.detail || 'Error al crear el enlace de registro de personal');
+                  });
+                return;
+              }
+              if (type === 'calificacion') {
+                crearEnlaceCalificacionPublica(calificacionData)
+                  .then(() => {
+                    toast.success('Enlace de calificación pública creado');
+                    setModalOpen(false);
+                    setEditingId(null);
+                    cargarDatos();
+                  })
+                  .catch((err) => {
+                    toast.error(err.response?.data?.detail || 'Error al crear el enlace de calificación pública');
                   });
                 return;
               }

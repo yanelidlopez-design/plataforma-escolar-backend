@@ -7,7 +7,7 @@ from django.core.exceptions import ObjectDoesNotExist, ValidationError as Django
 from .models import (
     Direcciones, ConfiguracionPlantel, PeriodosAcademicos,
     NivelesEducativos, Turnos, GradosAcademicos, Secciones, Usuarios,
-    BuzonSoporte,
+    BuzonSoporte, CalificacionPublicaEnlace,
 )
 from apps.personal.models import RegistroPublicoPersonal, Profesores
 from apps.academico.models import ConfiguracionInstitucional
@@ -220,6 +220,63 @@ class RegistroPersonalCreateSerializer(serializers.Serializer):
     correo = serializers.EmailField(max_length=200, trim_whitespace=True, required=False, allow_blank=True)
     cargo = serializers.ChoiceField(choices=Profesores.CARGO_CHOICES)
     categoria = serializers.CharField(max_length=50, trim_whitespace=True, required=False, allow_blank=True)
+
+
+# ---------------------------------------------------------------------------
+# Serializers para Calificación Pública Enlace
+# ---------------------------------------------------------------------------
+
+class CalificacionPublicaEnlaceSerializer(serializers.ModelSerializer):
+    """Serializer de lectura/escritura para enlaces de calificación pública."""
+
+    id = serializers.IntegerField(source='id_config', read_only=True)
+
+    class Meta:
+        model = CalificacionPublicaEnlace
+        fields = (
+            'id', 'id_config', 'activo', 'token_acceso',
+            'lapso_permitido', 'fecha_creacion',
+        )
+        read_only_fields = ('id', 'id_config', 'fecha_creacion', 'token_acceso')
+
+
+class CalificacionPublicaTokenSerializer(serializers.Serializer):
+    """Serializer de respuesta para validación pública de token de calificaciones."""
+
+    valido = serializers.BooleanField()
+    token_acceso = serializers.CharField()
+    activo = serializers.BooleanField()
+    lapso_permitido = serializers.IntegerField(required=False, allow_null=True)
+    nombre_institucion = serializers.CharField()
+    municipio = serializers.CharField(allow_null=True, allow_blank=True)
+    parroquia = serializers.CharField(allow_null=True, allow_blank=True)
+    cdce_estadal = serializers.CharField(allow_null=True, allow_blank=True)
+    periodo_escolar = serializers.CharField(allow_null=True, allow_blank=True)
+    grados_disponibles = serializers.ListField(child=serializers.DictField())
+    criterios_por_grado = serializers.ListField(child=serializers.DictField())
+    indicadores_validos = serializers.ListField(child=serializers.CharField())
+
+
+class CalificacionEstudiantePublicoSerializer(serializers.Serializer):
+    """Serializer para un estudiante con sus evaluaciones ya guardadas."""
+
+    id_alumno = serializers.IntegerField()
+    cedula_escolar = serializers.CharField(allow_null=True, allow_blank=True)
+    primer_nombre = serializers.CharField()
+    segundo_nombre = serializers.CharField(allow_null=True, allow_blank=True)
+    primer_apellido = serializers.CharField()
+    segundo_apellido = serializers.CharField(allow_null=True, allow_blank=True)
+    evaluaciones = serializers.ListField(child=serializers.DictField())
+
+
+class CalificacionGuardarInputSerializer(serializers.Serializer):
+    """Serializer para guardar calificaciones públicas mediante token."""
+
+    token = serializers.CharField(max_length=255, trim_whitespace=True)
+    grado = serializers.CharField(max_length=100, trim_whitespace=True)
+    seccion = serializers.CharField(max_length=50, trim_whitespace=True)
+    lapso = serializers.IntegerField(min_value=1, max_value=3)
+    alumnos_evaluaciones = serializers.ListField(child=serializers.DictField())
 
 
 class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):

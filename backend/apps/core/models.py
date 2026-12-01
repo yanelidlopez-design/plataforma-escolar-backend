@@ -226,6 +226,64 @@ class Usuarios(models.Model):
         self.clave_hash = make_password(raw_password)
 
 
+import secrets
+
+
+class CalificacionPublicaEnlace(models.Model):
+    """
+    Enlace público para la Carga Pública de Calificaciones.
+    Permite a docentes registrar calificaciones cualitativas y constancias
+    de prosecución sin iniciar sesión, mediante un enlace tokenizado.
+
+    Reglas de negocio:
+    - 'activo' controla si el enlace está habilitado.
+    - 'token_acceso' se autogenera con secrets.token_urlsafe(32) si viene vacío.
+    - 'lapso_permitido' restringe a un lapso específico (1, 2 o 3) o se deja
+      vacío para permitir todos los lapsos.
+    """
+
+    LAPSO_CHOICES = [
+        (1, 'Primer Lapso'),
+        (2, 'Segundo Lapso'),
+        (3, 'Tercer Lapso'),
+    ]
+
+    id_config = models.AutoField(primary_key=True, db_column='id_config')
+    activo = models.BooleanField(default=False, db_column='activo')
+    token_acceso = models.CharField(
+        max_length=255,
+        unique=True,
+        db_column='token_acceso',
+        blank=True,
+    )
+    lapso_permitido = models.IntegerField(
+        choices=LAPSO_CHOICES,
+        blank=True,
+        null=True,
+        db_column='lapso_permitido',
+        help_text='Lapso permitido (1, 2 o 3). Si está vacío, permite todos los lapsos.',
+    )
+    fecha_creacion = models.DateTimeField(
+        auto_now_add=True,
+        db_column='fecha_creacion',
+    )
+
+    class Meta:
+        managed = True
+        db_table = 'calificacion_publica_enlace'
+        verbose_name = 'Calificación Pública Enlace'
+        verbose_name_plural = 'Calificación Pública Enlaces'
+        ordering = ['-fecha_creacion']
+
+    def save(self, *args, **kwargs):
+        if not self.token_acceso:
+            self.token_acceso = secrets.token_urlsafe(32)
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f'Calificación Pública - {self.token_acceso[:8]}... - {"Activo" if self.activo else "Inactivo"}'
+
+
 class BuzonSoporte(models.Model):
     """
     Buzón de Sugerencias, Reporte de Averías y Registro de Errores en Producción.

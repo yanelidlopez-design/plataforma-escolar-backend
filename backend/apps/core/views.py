@@ -22,9 +22,17 @@ from drf_yasg.utils import swagger_auto_schema
 from .models import (
     Direcciones, ConfiguracionPlantel, PeriodosAcademicos,
     NivelesEducativos, Turnos, GradosAcademicos, Secciones, Usuarios,
-    BuzonSoporte,
+    BuzonSoporte, CalificacionPublicaEnlace,
 )
 from apps.personal.models import RegistroPublicoPersonal, Profesores
+from apps.academico.models import (
+    Alumnos, GruposAcademicos, Inscripciones, CriterioEvaluacion,
+    EvaluacionLapsoCriterio, ConstanciaProsecucionFinal,
+    PeriodoCalificacion, ConfiguracionInstitucional,
+)
+from rest_framework.viewsets import ViewSet
+from django.db import transaction
+import re
 from .serializers import (
     DireccionesSerializer, ConfiguracionPlantelSerializer, PeriodosAcademicosSerializer,
     NivelesEducativosSerializer, TurnosSerializer, GradosAcademicosSerializer,
@@ -755,6 +763,467 @@ def registro_publico_personal_registrar(request):
         'nombre_completo': f'{primer_nombre} {segundo_nombre} {primer_apellido} {segundo_apellido}'.strip(),
         'cargo': cargo,
     }, status=status.HTTP_201_CREATED)
+
+
+class CalificacionPublicaEnlaceViewSet(ViewSet):
+    """CRUD administrativo para enlaces de calificación pública."""
+
+    permission_classes = [EsAdministrador]
+
+    def list(self, request):
+        enlaces = CalificacionPublicaEnlace.objects.all()
+        serializer = CalificacionPublicaEnlaceSerializer(enlaces, many=True)
+        return Response(serializer.data)
+
+    def create(self, request):
+        serializer = CalificacionPublicaEnlaceSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        enlace = serializer.save()
+        return Response(
+            CalificacionPublicaEnlaceSerializer(enlace).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+    def retrieve(self, request, pk=None):
+        try:
+            enlace = CalificacionPublicaEnlace.objects.get(pk=pk)
+        except CalificacionPublicaEnlace.DoesNotExist:
+            return Response(
+                {'detail': 'Enlace de calificación pública no encontrado.'},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        serializer = CalificacionPublicaEnlaceSerializer(enlace)
+        return Response(serializer.data)
+
+    def partial_update(self, request, pk=None):
+        try:
+            enlace = CalificacionPublicaEnlace.objects.get(pk=pk)
+        except CalificacionPublicaEnlace.DoesNotExist:
+            return Response(
+                {'detail': 'Enlace de calificación pública no encontrado.'},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        serializer = CalificacionPublicaEnlaceSerializer(
+            enlace, data=request.data, partial=True
+        )
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(serializer.data)
+
+    def destroy(self, request, pk=None):
+        try:
+            enlace = CalificacionPublicaEnlace.objects.get(pk=pk)
+        except CalificacionPublicaEnlace.DoesNotExist:
+            return Response(
+                {'detail': 'Enlace de calificación pública no encontrado.'},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        enlace.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+@swagger_auto_schema(method='get', tags=['Calificación Pública'])
+@api_view(['GET'])
+@authentication_classes([])
+@permission_classes([permissions.AllowAny])
+def calificacion_publica_token(request, token=None):
+    """Endpoint público para validar un token de calificación pública."""
+    tok = token or request.query_params.get('token')
+    if not tok:
+        return Response(
+            {'detail': 'Token de acceso requerido.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    try:
+        enlace = CalificacionPublicaEnlace.objects.get(token_acceso=tok)
+    except CalificacionPublicaEnlace.DoesNotExist:
+        return Response(
+            {'detail': 'El enlace de calificación pública no existe.'},
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    if not enlace.activo:
+        return Response(
+            {'detail': 'El formulario de calificación pública se encuentra cerrado temporalmente.'},
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    nombre_institucion = 'Plataforma Escolar'
+    municipio = None
+    parroquia = None
+    cdce_estadal = None
+    try:
+        config = ConfiguracionInstitucional.get_solo()
+        if config.nombre_institucion:
+            nombre_institucion = config.nombre_institucion
+        municipio = config.municipio
+        parroquia = config.parroquia
+        cdce_estadal = config.cdce_estadal
+    except Exception:
+        pass
+    periodo_escolar = None
+    try:
+        periodo_activo = (
+            PeriodosAcademicos.objects
+            .filter(activo=True)
+            .order_by('-fecha_inicio')
+            .first()
+        )
+        if periodo_activo:
+            coincidencia = re.search(
+                r'(\d{4}-\d{4})',
+                f'{periodo_activo.nombre_periodo} {periodo_activo.codigo_periodo}',
+            )
+            if coincidencia:
+                periodo_escolar = coincidencia.group(1)
+    except Exception:
+        pass
+    grados_disponibles = []
+    try:
+        grupos = (
+            GruposAcademicos.objects
+            .select_related('grado', 'seccion', 'nivel', 'turno')
+            .filter(periodo__activo=True)
+            .distinct()
+            .order_by('grado__nombre_grado', 'seccion__nombre_seccion')
+        )
+        grados_vistos = set()
+        for grupo in grupos:
+            nivel_nombre = (
+                (grupo.nivel.nombre_nivel or '')
+                if grupo.nivel else
+                (grupo.grado.id_nivel.nombre_nivel if grupo.grado and grupo.grado.id_nivel else '')
+            )
+            nivel_lower = nivel_nombre.strip().lower()
+            if 'inicial' in nivel_lower or 'preescolar' in nivel_lower:
+                continue
+            key = f"{grupo.grado_id}-{grupo.seccion_id}"
+            if key not in grados_vistos:
+                grados_vistos.add(key)
+                grados_disponibles.append({
+                    'id_grado': grupo.grado_id,
+                    'nombre_grado': grupo.grado.nombre_grado,
+                    'id_seccion': grupo.seccion_id,
+                    'nombre_seccion': grupo.seccion.nombre_seccion,
+                    'nombre_nivel': nivel_nombre,
+                    'nombre_turno': grupo.turno.nombre_turno if grupo.turno else None,
+                })
+    except Exception:
+        pass
+    criterios_por_grado = []
+    try:
+        lapso_filter = {}
+        if enlace.lapso_permitido:
+            lapso_filter = {'periodos_configurados__periodo__numero_periodo': enlace.lapso_permitido}
+        criterios_qs = (
+            CriterioEvaluacion.objects
+            .select_related('grupo__grado', 'grupo__seccion')
+            .filter(**lapso_filter)
+            .distinct()
+            .order_by('grupo__grado__nombre_grado', 'grupo__seccion__nombre_seccion', 'materia_nombre')
+        )
+        criterios_agrupados = {}
+        for criterio in criterios_qs:
+            key = f"{criterio.grupo.grado_id}-{criterio.grupo.seccion_id}"
+            if key not in criterios_agrupados:
+                criterios_agrupados[key] = {
+                    'id_grado': criterio.grupo.grado_id,
+                    'nombre_grado': criterio.grupo.grado.nombre_grado,
+                    'id_seccion': criterio.grupo.seccion_id,
+                    'nombre_seccion': criterio.grupo.seccion.nombre_seccion,
+                    'criterios': [],
+                }
+            criterios_agrupados[key]['criterios'].append({
+                'id': criterio.id,
+                'materia_nombre': criterio.materia_nombre,
+                'descripcion_criterio': criterio.descripcion_criterio,
+            })
+        criterios_por_grado = list(criterios_agrupados.values())
+    except Exception:
+        pass
+    indicadores_validos = ['PL', 'L', 'PM', 'EP', 'I']
+    return Response({
+        'valido': True,
+        'token_acceso': enlace.token_acceso,
+        'activo': enlace.activo,
+        'lapso_permitido': enlace.lapso_permitido,
+        'nombre_institucion': nombre_institucion,
+        'municipio': municipio,
+        'parroquia': parroquia,
+        'cdce_estadal': cdce_estadal,
+        'periodo_escolar': periodo_escolar,
+        'grados_disponibles': grados_disponibles,
+        'criterios_por_grado': criterios_por_grado,
+        'indicadores_validos': indicadores_validos,
+    }, status=status.HTTP_200_OK)
+
+
+@swagger_auto_schema(method='get', tags=['Calificación Pública'])
+@api_view(['GET'])
+@authentication_classes([])
+@permission_classes([permissions.AllowAny])
+def calificacion_publica_estudiantes(request):
+    """Endpoint público para obtener la nómina de estudiantes de un grado/sección."""
+    token_valor = request.query_params.get('token')
+    grado_id = request.query_params.get('grado')
+    seccion_id = request.query_params.get('seccion')
+    lapso = request.query_params.get('lapso')
+    if not token_valor:
+        return Response(
+            {'detail': 'Token de acceso requerido.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    if not grado_id or not seccion_id:
+        return Response(
+            {'detail': 'Debe indicar grado y sección.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    try:
+        enlace = CalificacionPublicaEnlace.objects.get(token_acceso=token_valor)
+    except CalificacionPublicaEnlace.DoesNotExist:
+        return Response(
+            {'detail': 'El enlace de calificación pública no existe.'},
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    if not enlace.activo:
+        return Response(
+            {'detail': 'El formulario de calificación pública se encuentra cerrado temporalmente.'},
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    periodo_escolar = None
+    try:
+        periodo_activo = (
+            PeriodosAcademicos.objects
+            .filter(activo=True)
+            .order_by('-fecha_inicio')
+            .first()
+        )
+        if periodo_activo:
+            coincidencia = re.search(
+                r'(\d{4}-\d{4})',
+                f'{periodo_activo.nombre_periodo} {periodo_activo.codigo_periodo}',
+            )
+            if coincidencia:
+                periodo_escolar = coincidencia.group(1)
+    except Exception:
+        pass
+    periodo_calificacion = None
+    if lapso:
+        try:
+            periodo_calificacion = PeriodoCalificacion.objects.get(
+                numero_periodo=lapso,
+                activo_manual=True,
+            )
+        except PeriodoCalificacion.DoesNotExist:
+            pass
+    try:
+        grupo = GruposAcademicos.objects.select_related('grado', 'seccion').get(
+            grado_id=grado_id,
+            seccion_id=seccion_id,
+            periodo__activo=True,
+        )
+    except GruposAcademicos.DoesNotExist:
+        return Response(
+            {'detail': 'No existe un grupo activo para el grado y sección seleccionados.'},
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    inscripciones = (
+        Inscripciones.objects
+        .filter(grupo=grupo, estado_inscripcion='Activa')
+        .select_related('alumno')
+        .order_by('alumno__primer_apellido', 'alumno__primer_nombre')
+    )
+    estudiantes = []
+    for inscripcion in inscripciones:
+        alumno = inscripcion.alumno
+        evaluaciones_alumno = []
+        if periodo_calificacion:
+            evals = (
+                EvaluacionLapsoCriterio.objects
+                .filter(alumno=alumno, periodo=periodo_calificacion, criterio__grupo=grupo)
+                .select_related('criterio')
+            )
+            for ev in evals:
+                evaluaciones_alumno.append({
+                    'id_criterio': ev.criterio_id,
+                    'materia_nombre': ev.criterio.materia_nombre,
+                    'indicador': ev.indicador,
+                    'sugerencias': ev.sugerencias or '',
+                })
+        constancia = None
+        try:
+            if periodo_escolar:
+                constancia = ConstanciaProsecucionFinal.objects.filter(
+                    alumno=alumno,
+                    periodo_escolar=periodo_escolar,
+                ).first()
+        except Exception:
+            pass
+        estudiantes.append({
+            'id_alumno': alumno.id_alumno,
+            'cedula_escolar': alumno.cedula_escolar or '',
+            'primer_nombre': alumno.primer_nombre,
+            'segundo_nombre': alumno.segundo_nombre or '',
+            'primer_apellido': alumno.primer_apellido,
+            'segundo_apellido': alumno.segundo_apellido or '',
+            'evaluaciones': evaluaciones_alumno,
+            'constancia': {
+                'grado_cursado': constancia.grado_cursado if constancia else '',
+                'literal_final': constancia.literal_final if constancia else '',
+                'promovido_al_grado': constancia.promovido_al_grado if constancia else '',
+            } if constancia else None,
+        })
+    return Response({
+        'valido': True,
+        'token_acceso': enlace.token_acceso,
+        'grado': grado_id,
+        'seccion': seccion_id,
+        'lapso': lapso,
+        'periodo_escolar': periodo_escolar,
+        'total_estudiantes': len(estudiantes),
+        'estudiantes': estudiantes,
+    }, status=status.HTTP_200_OK)
+
+
+@swagger_auto_schema(method='post', tags=['Calificación Pública'])
+@api_view(['POST'])
+@authentication_classes([])
+@permission_classes([permissions.AllowAny])
+def calificacion_publica_guardar(request):
+    """Endpoint público para guardar calificaciones mediante token válido."""
+    serializer = CalificacionGuardarInputSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    datos = serializer.validated_data
+    token_valor = datos['token']
+    grado_id = datos['grado']
+    seccion_id = datos['seccion']
+    lapso = datos['lapso']
+    alumnos_evaluaciones = datos['alumnos_evaluaciones']
+    try:
+        enlace = CalificacionPublicaEnlace.objects.get(token_acceso=token_valor)
+    except CalificacionPublicaEnlace.DoesNotExist:
+        return Response(
+            {'detail': 'El enlace de calificación pública no existe.'},
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    if not enlace.activo:
+        return Response(
+            {'detail': 'El formulario de calificación pública se encuentra cerrado temporalmente.'},
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    if enlace.lapso_permitido and lapso != enlace.lapso_permitido:
+        return Response(
+            {
+                'detail': f'Este enlace solo permite registrar calificaciones del lapso {enlace.lapso_permitido}.',
+                'lapso_permitido': enlace.lapso_permitido,
+            },
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    try:
+        periodo = PeriodoCalificacion.objects.get(
+            numero_periodo=lapso,
+            activo_manual=True,
+        )
+    except PeriodoCalificacion.DoesNotExist:
+        return Response(
+            {'detail': f'No existe un período de calificación activo para el lapso {lapso}.'},
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    try:
+        grupo = GruposAcademicos.objects.get(
+            grado_id=grado_id,
+            seccion_id=seccion_id,
+            periodo__activo=True,
+        )
+    except GruposAcademicos.DoesNotExist:
+        return Response(
+            {'detail': 'No existe un grupo activo para el grado y sección seleccionados.'},
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    alumnos_permitidos = set(
+        Inscripciones.objects
+        .filter(grupo=grupo, estado_inscripcion='Activa')
+        .values_list('alumno_id', flat=True)
+    )
+    criterios_permitidos = set(
+        CriterioEvaluacion.objects
+        .filter(grupo=grupo, periodos_configurados__periodo=periodo)
+        .values_list('id', flat=True)
+    )
+    if not criterios_permitidos:
+        return Response(
+            {'detail': 'No hay criterios configurados para este grupo y lapso.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    INDICADORES_VALIDOS = ('PL', 'L', 'PM', 'EP', 'I')
+    evaluaciones_normalizadas = []
+    for item in alumnos_evaluaciones:
+        alumno_id = item.get('alumno_id')
+        if alumno_id not in alumnos_permitidos:
+            return Response(
+                {
+                    'detail': f'El alumno con id {alumno_id} no pertenece a esta sección.',
+                    'alumno_id': alumno_id,
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        for evaluacion in item.get('evaluaciones', []):
+            criterio_id = evaluacion.get('id_criterio')
+            if criterio_id not in criterios_permitidos:
+                return Response(
+                    {
+                        'detail': f'El criterio con id {criterio_id} no pertenece a esta sección.',
+                        'criterio_id': criterio_id,
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            indicador = (evaluacion.get('indicador') or '').strip().upper()
+            sugerencias = (evaluacion.get('sugerencias') or '').strip() or None
+            if indicador and indicador not in INDICADORES_VALIDOS:
+                return Response(
+                    {
+                        'detail': f'Indicador inválido "{indicador}". Use uno de: {", ".join(INDICADORES_VALIDOS)}.',
+                        'indicador': indicador,
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            evaluaciones_normalizadas.append({
+                'alumno_id': alumno_id,
+                'criterio_id': criterio_id,
+                'indicador': indicador,
+                'sugerencias': sugerencias,
+            })
+    creadas = 0
+    actualizadas = 0
+    try:
+        with transaction.atomic():
+            for ev in evaluaciones_normalizadas:
+                _, creado = EvaluacionLapsoCriterio.objects.update_or_create(
+                    alumno_id=ev['alumno_id'],
+                    criterio_id=ev['criterio_id'],
+                    periodo_id=periodo.id,
+                    defaults={
+                        'indicador': ev['indicador'],
+                        'sugerencias': ev['sugerencias'],
+                    },
+                )
+                if creado:
+                    creadas += 1
+                else:
+                    actualizadas += 1
+    except Exception as exc:
+        return Response(
+            {'detail': f'Error al guardar las calificaciones: {str(exc)}'},
+            status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        )
+    return Response({
+        'detail': 'Calificaciones guardadas correctamente.',
+        'periodo_id': periodo.id,
+        'numero_periodo': lapso,
+        'grado': grado_id,
+        'seccion': seccion_id,
+        'creadas': creadas,
+        'actualizadas': actualizadas,
+        'total_evaluaciones': len(evaluaciones_normalizadas),
+    }, status=status.HTTP_200_OK)
 
 
 def buzon_soporte_exception_handler(exc, context):

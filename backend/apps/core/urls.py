@@ -11,6 +11,7 @@ from .views import (
     UsuariosViewSet,
     ConfiguracionAsistenciaPublicaViewSet,
     RegistroPublicoPersonalViewSet,
+    CalificacionPublicaEnlaceViewSet,
     asistencia_publica_link,
     asistencia_publica_redirect,
     asistencia_publica_token,
@@ -22,6 +23,9 @@ from .views import (
     BuzonSoporteDetailAPIView,
     registro_publico_personal_token,
     registro_publico_personal_registrar,
+    calificacion_publica_token,
+    calificacion_publica_estudiantes,
+    calificacion_publica_guardar,
 )
 
 router = DefaultRouter()
@@ -35,6 +39,7 @@ router.register(r'secciones', SeccionesViewSet)
 router.register(r'usuarios', UsuariosViewSet)
 router.register(r'asistencia-publica', ConfiguracionAsistenciaPublicaViewSet)
 router.register(r'registro-publico-personal', RegistroPublicoPersonalViewSet, basename='registro-publico-personal')
+router.register(r'calificacion-publica', CalificacionPublicaEnlaceViewSet, basename='calificacion-publica')
 
 urlpatterns = [
     path('token/', CustomTokenObtainPairView.as_view()),
@@ -50,5 +55,9 @@ urlpatterns = [
     path('registro-publico-personal/publico/<str:token>/', registro_publico_personal_token, name='registro-publico-personal-token'),
     path('registro-publico-personal/publico/', registro_publico_personal_token, name='registro-publico-personal-token-query'),
     path('registro-publico-personal/registrar/', registro_publico_personal_registrar, name='registro-publico-personal-registrar'),
+    path('calificacion-publica/publico/<str:token>/', calificacion_publica_token, name='calificacion-publica-token'),
+    path('calificacion-publica/publico/', calificacion_publica_token, name='calificacion-publica-token-query'),
+    path('calificacion-publica/publico/estudiantes/', calificacion_publica_estudiantes, name='calificacion-publica-estudiantes'),
+    path('calificacion-publica/guardar/', calificacion_publica_guardar, name='calificacion-publica-guardar'),
     path('', include(router.urls)),
 ]
