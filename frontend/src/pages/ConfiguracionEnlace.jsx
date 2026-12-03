@@ -101,37 +101,62 @@ export default function ConfiguracionEnlace() {
     cargarEnlaceActivo();
   }, [activeTab]);
 
-  const cargarDatos = async () => {
+  const cargarInscripciones = async () => {
+    setLoadingInscripcion(true);
     try {
-      setLoadingInscripcion(true);
-      setLoadingAsistencia(true);
-      setLoadingPersonal(true);
       const res = await getUrlsExternas();
       setInscripcionUrls(Array.isArray(res.data) ? res.data : (res.data.results || res.data || []));
+    } finally {
+      setLoadingInscripcion(false);
+    }
+  };
+
+  const cargarPersonal = async () => {
+    setLoadingPersonal(true);
+    try {
+      const resPersonal = await listarEnlacesRegistroPersonal();
+      setPersonalEnlaces(Array.isArray(resPersonal.data) ? resPersonal.data : (resPersonal.data.results || resPersonal.data || []));
+    } finally {
+      setLoadingPersonal(false);
+    }
+  };
+
+  const cargarCalificaciones = async () => {
+    setLoadingCalificacion(true);
+    try {
+      const resCalificacion = await listarEnlacesCalificacionPublica();
+      setCalificacionEnlaces(Array.isArray(resCalificacion.data) ? resCalificacion.data : (resCalificacion.data.results || resCalificacion.data || []));
+    } finally {
+      setLoadingCalificacion(false);
+    }
+  };
+
+  const cargarAsistencia = async () => {
+    setLoadingAsistencia(true);
+    try {
       const resAsist = await listarEnlaceAsistencia();
       const asistData = Array.isArray(resAsist.data) ? resAsist.data : (resAsist.data.results || resAsist.data || []);
       setAsistenciaEnlaces(asistData);
-
-      const resPersonal = await listarEnlacesRegistroPersonal();
-      const personalData = Array.isArray(resPersonal.data) ? resPersonal.data : (resPersonal.data.results || resPersonal.data || []);
-      setPersonalEnlaces(personalData);
-
-      const resCalificacion = await listarEnlacesCalificacionPublica();
-      const calificacionDataList = Array.isArray(resCalificacion.data) ? resCalificacion.data : (resCalificacion.data.results || resCalificacion.data || []);
-      setCalificacionEnlaces(calificacionDataList);
-
       const hoyStr = new Date().toISOString().slice(0, 10);
       const enlaceHoy = asistData.find(e => e.activo && (e.fecha_dia === hoyStr || !e.fecha_dia)) || asistData.find(e => e.activo) || null;
       if (enlaceHoy) {
         setEnlaceActivoHoy(enlaceHoy);
       }
+    } finally {
+      setLoadingAsistencia(false);
+    }
+  };
+
+  const cargarDatos = async () => {
+    try {
+      await Promise.all([
+        cargarInscripciones(),
+        cargarAsistencia(),
+        cargarPersonal(),
+        cargarCalificaciones(),
+      ]);
     } catch (e) {
       toast.error('Error al cargar enlaces');
-    } finally {
-      setLoadingInscripcion(false);
-      setLoadingAsistencia(false);
-      setLoadingPersonal(false);
-      setLoadingCalificacion(false);
     }
   };
 
@@ -591,7 +616,7 @@ export default function ConfiguracionEnlace() {
                             actualizarEnlaceRegistroPersonal(enlaceId, { activo: !enlace.activo })
                               .then(() => {
                                 toast.success(`Enlace ${!enlace.activo ? 'activado' : 'desactivado'}`);
-                                cargarDatos();
+                                cargarPersonal();
                               })
                               .catch(() => toast.error('Error al cambiar el estado'));
                           }}
@@ -656,6 +681,7 @@ export default function ConfiguracionEnlace() {
             </div>
             <button
               onClick={() => {
+                setType('calificacion');
                 setEditingId(null);
                 setCalificacionData({
                   activo: true,
@@ -701,7 +727,7 @@ export default function ConfiguracionEnlace() {
                             actualizarEnlaceCalificacionPublica(enlaceId, { activo: !enlace.activo })
                               .then(() => {
                                 toast.success(`Enlace ${!enlace.activo ? 'activado' : 'desactivado'}`);
-                                cargarDatos();
+                                cargarCalificaciones();
                               })
                               .catch(() => toast.error('Error al cambiar el estado'));
                           }}
@@ -788,7 +814,7 @@ export default function ConfiguracionEnlace() {
                     toast.success('Enlace de registro de personal creado');
                     setModalOpen(false);
                     setEditingId(null);
-                    cargarDatos();
+                    cargarPersonal();
                   })
                   .catch((err) => {
                     toast.error(err.response?.data?.detail || 'Error al crear el enlace de registro de personal');
@@ -801,7 +827,7 @@ export default function ConfiguracionEnlace() {
                     toast.success('Enlace de calificación pública creado');
                     setModalOpen(false);
                     setEditingId(null);
-                    cargarDatos();
+                    cargarCalificaciones();
                   })
                   .catch((err) => {
                     toast.error(err.response?.data?.detail || 'Error al crear el enlace de calificación pública');
@@ -816,9 +842,27 @@ export default function ConfiguracionEnlace() {
                 token_acceso: inscripcionData.token_acceso || undefined,
               };
               if (editingId) {
-                updateUrlExterna(editingId, data).then(() => { toast.success('Actualizado'); setModalOpen(false); setEditingId(null); cargarDatos(); });
+                updateUrlExterna(editingId, data)
+                  .then(() => {
+                    toast.success('Actualizado');
+                    setModalOpen(false);
+                    setEditingId(null);
+                    cargarInscripciones();
+                  })
+                  .catch((err) => {
+                    toast.error(err.response?.data?.detail || 'Error al actualizar el enlace de inscripción');
+                  });
               } else {
-                createUrlExterna(data).then(() => { toast.success('Creado'); setModalOpen(false); setEditingId(null); cargarDatos(); });
+                createUrlExterna(data)
+                  .then(() => {
+                    toast.success('Creado');
+                    setModalOpen(false);
+                    setEditingId(null);
+                    cargarInscripciones();
+                  })
+                  .catch((err) => {
+                    toast.error(err.response?.data?.detail || 'Error al crear el enlace de inscripción');
+                  });
               }
             }} className="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700">Guardar</button>
             <button onClick={() => setModalOpen(false)} className="px-4 py-2 border border-gray-300 rounded hover:bg-gray-100">Cancelar</button>
