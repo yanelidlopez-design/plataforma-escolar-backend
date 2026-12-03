@@ -317,11 +317,32 @@ def test_exportar_boleta_excel_conserva_plantilla_y_datos(api_client, usuario_ad
             for celda in fila.cells
         ]
     )
-    assert 'BOLETA INFORMATIVA DE EVALUACIÓN CUALITATIVA' in texto  # nosec B101
-    assert 'Estudiante Ana' in texto or 'Ana Estudiante' in texto  # nosec B101
+    assert 'INFORME DESCRIPTIVO DE EDUCACIÓN PRIMARIA' in texto  # nosec B101
+    assert 'PRIMER LAPSO PEDAGÓGICO' in texto  # nosec B101
+    assert 'Ana Estudiante' in texto  # nosec B101
+    assert 'ESTUDIANTE:' in texto  # nosec B101
+    assert 'C.E./C.I:' in texto  # nosec B101
+    assert 'Grado:' in texto  # nosec B101
+    assert 'Sección:' in texto  # nosec B101
+    assert 'Edad:' in texto  # nosec B101
+    assert 'Fecha de Nacimiento:' in texto  # nosec B101
+    assert 'Representante:' in texto  # nosec B101
+    assert 'Docente del Grado:' in texto  # nosec B101
+    assert 'P.A.:' in texto  # nosec B101
+    assert 'Área Personal:' in texto  # nosec B101
+    assert 'Criterios' in texto  # nosec B101
+    assert 'Aprendizajes Alcanzados:' in texto  # nosec B101
     assert 'Lee textos cortos con fluidez.' in texto  # nosec B101
+    assert 'X' in texto  # nosec B101
+    assert 'Sugerencias:' in texto  # nosec B101
     assert 'Continuar fortaleciendo la lectura.' in texto  # nosec B101
-    assert 'PL - Plenamente Logrado' in texto  # nosec B101
+    assert 'PL: Plenamente Logrado' in texto  # nosec B101
+    assert 'L: Logrado' in texto  # nosec B101
+    assert 'PM: Por Mejorar' in texto  # nosec B101
+    assert 'EP: En Proceso' in texto  # nosec B101
+    assert 'I: Iniciado' in texto  # nosec B101
+    assert 'Sello' in texto  # nosec B101
+    assert 'Fecha de entrega:' in texto  # nosec B101
 
 
 @pytest.mark.django_db

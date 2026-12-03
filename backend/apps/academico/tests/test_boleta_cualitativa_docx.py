@@ -178,10 +178,41 @@ class TestBoletaCualitativaDocx:
                     for cell in row.cells
                 ]
             )
-            assert 'BOLETA INFORMATIVA DE EVALUACIÓN CUALITATIVA' in texto_completo  # nosec B101
+            assert 'INFORME DESCRIPTIVO DE EDUCACIÓN PRIMARIA' in texto_completo  # nosec B101
+            assert 'SEGUNDO LAPSO PEDAGÓGICO' in texto_completo  # nosec B101
+            assert 'AÑO ESCOLAR: Año Escolar 2025-2026' in texto_completo  # nosec B101
+            assert 'ESTUDIANTE:' in texto_completo  # nosec B101
+            assert 'Sofía Ramírez' in texto_completo  # nosec B101
+            assert 'C.E./C.I:' in texto_completo  # nosec B101
+            assert 'CE-BOL-101' in texto_completo  # nosec B101
+            assert 'Grado:' in texto_completo  # nosec B101
+            assert 'Tercer Grado' in texto_completo  # nosec B101
+            assert 'Sección:' in texto_completo  # nosec B101
+            assert 'Edad:' in texto_completo  # nosec B101
+            assert 'Fecha de Nacimiento:' in texto_completo  # nosec B101
+            assert '14/03/2017' in texto_completo  # nosec B101
+            assert 'Representante:' in texto_completo  # nosec B101
+            assert 'Docente del Grado:' in texto_completo  # nosec B101
+            assert 'P.A.:' in texto_completo  # nosec B101
+            assert 'Área Personal:' in texto_completo  # nosec B101
+            assert 'Criterios' in texto_completo  # nosec B101
+            assert 'Aprendizajes Alcanzados:' in texto_completo  # nosec B101
             assert 'Lee con fluidez y comprende textos narrativos.' in texto_completo  # nosec B101
+            assert 'PL' in texto_completo  # nosec B101
+            assert 'L' in texto_completo  # nosec B101
+            assert 'PM' in texto_completo  # nosec B101
+            assert 'EP' in texto_completo  # nosec B101
+            assert 'I' in texto_completo  # nosec B101
+            assert 'X' in texto_completo  # nosec B101 (marca en la casilla del indicador)
+            assert 'Sugerencias:' in texto_completo  # nosec B101
             assert 'Excelente progreso en lectura comprensiva.' in texto_completo  # nosec B101
-            assert 'PL - Plenamente Logrado' in texto_completo  # nosec B101
+            assert 'PL: Plenamente Logrado' in texto_completo  # nosec B101
+            assert 'L: Logrado' in texto_completo  # nosec B101
+            assert 'PM: Por Mejorar' in texto_completo  # nosec B101
+            assert 'EP: En Proceso' in texto_completo  # nosec B101
+            assert 'I: Iniciado' in texto_completo  # nosec B101
+            assert 'Sello' in texto_completo  # nosec B101
+            assert 'Fecha de entrega:' in texto_completo  # nosec B101
 
     def test_descarga_boleta_docx_con_campos_legacy_nulos_no_falla(
         self, api_client, admin_user, tablas_academicas_boleta

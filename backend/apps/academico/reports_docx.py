@@ -14,6 +14,7 @@ generados con Pillow al importar el módulo.
 """
 import io
 import logging
+from datetime import date
 from typing import Optional, Tuple
 from pathlib import Path
 
@@ -199,7 +200,27 @@ def _titulo_case(texto: Optional[str]) -> str:
 
 
 def _datos_institucionales():
-    """Recupera la configuración institucional singleton con normalización .title()."""
+    """Recupera la configuración institucional singleton con normalización .title().
+
+    Si no hay registro en BD, usa los datos oficiales del plantel como fallback:
+    E.B. Creación San José, Calabozo - El Calvario, Cod. DEA OD12431208.
+    """
+    # Datos oficiales de fallback del plantel (según especificaciones del Informe Descriptivo)
+    FALLBACK = {
+        'nombre_institucion': 'E.B. Creación San José',
+        'municipio': 'Calabozo',
+        'parroquia': 'El Calvario',
+        'cdce_estadal': 'CDCE Estadal Calabozo',
+        'direccion': 'Urb. San José Obrero, Sector I Calle 1 Manzana A-12',
+        'correo': 'uensanjose4@gmail.com',
+        'cod_dea': 'OD12431208',
+        'director_institucion_nombre': '_______________________',
+        'director_institucion_cedula': '__________',
+        'director_cargo': 'Directora',
+        'director_cdce_nombre': '_______________________',
+        'director_cdce_cedula': '__________',
+    }
+
     try:
         config = ConfiguracionInstitucional.get_solo()
     except Exception:
@@ -207,26 +228,27 @@ def _datos_institucionales():
         config = None
 
     if config:
+        def _campo_o_fallback(valor, clave_fallback):
+            resultado = _titulo_case(valor) if valor else ''
+            if not resultado or resultado == '_______________________':
+                return FALLBACK[clave_fallback]
+            return resultado
+
         return {
-            'nombre_institucion': _titulo_case(config.nombre_institucion) or '_______________________',
-            'municipio': _titulo_case(config.municipio) or '_______________________',
-            'parroquia': _titulo_case(config.parroquia) or '_______________________',
-            'cdce_estadal': _titulo_case(config.cdce_estadal) or '_______________________',
-            'director_institucion_nombre': _titulo_case(config.director_institucion_nombre) or '_______________________',
-            'director_institucion_cedula': (config.director_institucion_cedula or '__________').upper(),
-            'director_cdce_nombre': _titulo_case(config.director_cdce_nombre) or '_______________________',
-            'director_cdce_cedula': (config.director_cdce_cedula or '__________').upper(),
+            'nombre_institucion': _campo_o_fallback(config.nombre_institucion, 'nombre_institucion'),
+            'municipio': _campo_o_fallback(config.municipio, 'municipio'),
+            'parroquia': _campo_o_fallback(config.parroquia, 'parroquia'),
+            'cdce_estadal': _campo_o_fallback(config.cdce_estadal, 'cdce_estadal'),
+            'direccion': getattr(config, 'direccion', None) or FALLBACK['direccion'],
+            'correo': getattr(config, 'correo', None) or FALLBACK['correo'],
+            'cod_dea': getattr(config, 'cod_dea', None) or FALLBACK['cod_dea'],
+            'director_institucion_nombre': _campo_o_fallback(config.director_institucion_nombre, 'director_institucion_nombre'),
+            'director_institucion_cedula': (config.director_institucion_cedula or FALLBACK['director_institucion_cedula']).upper(),
+            'director_cargo': getattr(config, 'director_cargo', None) or FALLBACK['director_cargo'],
+            'director_cdce_nombre': _campo_o_fallback(config.director_cdce_nombre, 'director_cdce_nombre'),
+            'director_cdce_cedula': (config.director_cdce_cedula or FALLBACK['director_cdce_cedula']).upper(),
         }
-    return {
-        'nombre_institucion': '_______________________',
-        'municipio': '_______________________',
-        'parroquia': '_______________________',
-        'cdce_estadal': '_______________________',
-        'director_institucion_nombre': '_______________________',
-        'director_institucion_cedula': '__________',
-        'director_cdce_nombre': '_______________________',
-        'director_cdce_cedula': '__________',
-    }
+    return dict(FALLBACK)
 
 
 def _configurar_seccion(section):
@@ -571,22 +593,29 @@ def generar_docx_constancias_lote(
 
 
 # ---------------------------------------------------------------------------
-# Boleta Informativa de Evaluación Cualitativa (.docx)
+# Informe Descriptivo de Educación Primaria - Boletín Cualitativo (.docx)
 # ---------------------------------------------------------------------------
 
 ESCALA_CUALITATIVA = {
     'PL': 'Plenamente Logrado',
     'L': 'Logrado',
-    'PM': 'Medianamente Logrado',
+    'PM': 'Por Mejorar',
     'EP': 'En Proceso',
     'I': 'Iniciado',
 }
 
+INDICADORES = ('PL', 'L', 'PM', 'EP', 'I')
+
 NOMBRES_LAPSOS_BOLETA = {
-    1: 'PRIMER LAPSO',
-    2: 'SEGUNDO LAPSO',
-    3: 'TERCER LAPSO',
+    1: 'PRIMER LAPSO PEDAGÓGICO',
+    2: 'SEGUNDO LAPSO PEDAGÓGICO',
+    3: 'TERCER LAPSO PEDAGÓGICO',
 }
+
+# Colores institucionales suaves
+COLOR_ENCABEZADO_TABLA = '1A3A5C'
+COLOR_FILA_ALTERNA = 'EEF2F7'
+COLOR_BORDE_SUTIL = '666666'
 
 
 def _set_table_borders(table, color='000000', sz='4'):
@@ -614,6 +643,61 @@ def _set_cell_shading(cell, fill_hex):
     tcPr.append(shading)
 
 
+def _no_outer_borders(table):
+    """Elimina los bordes exteriores de una tabla (bloque de firmas)."""
+    tblPr = table._tbl.tblPr
+    borders = parse_xml(
+        '<w:tblBorders xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        '  <w:top w:val="nil"/>'
+        '  <w:left w:val="nil"/>'
+        '  <w:bottom w:val="nil"/>'
+        '  <w:right w:val="nil"/>'
+        '  <w:insideH w:val="single" w:sz="4" w:space="0" w:color="000000"/>'
+        '  <w:insideV w:val="single" w:sz="4" w:space="0" w:color="000000"/>'
+        '</w:tblBorders>'
+    )
+    tblPr.append(borders)
+
+
+def _calcular_edad(fecha_nacimiento) -> str:
+    """Calcula la edad en años a partir de una fecha de nacimiento."""
+    if not fecha_nacimiento:
+        return ''
+    hoy = date.today()
+    return str(
+        hoy.year - fecha_nacimiento.year
+        - ((hoy.month, hoy.day) < (fecha_nacimiento.month, fecha_nacimiento.day))
+    )
+
+
+def _formato_fecha_fecha(fecha) -> str:
+    """Formatea una fecha como DD/MM/YYYY o devuelve '' si es None."""
+    if not fecha:
+        return ''
+    return fecha.strftime('%d/%m/%Y')
+
+
+def _nombre_alumno_title(alumno) -> str:
+    """Nombre completo del alumno normalizado con .title()."""
+    partes = [
+        getattr(alumno, 'primer_nombre', None),
+        getattr(alumno, 'segundo_nombre', None),
+        getattr(alumno, 'primer_apellido', None),
+        getattr(alumno, 'segundo_apellido', None),
+    ]
+    nombre = ' '.join(p for p in partes if p).strip()
+    return nombre.title() if nombre else ''
+
+
+def _cedula_alumno(alumno) -> str:
+    """Cédula escolar o documento de identidad del alumno."""
+    return (
+        getattr(alumno, 'cedula_escolar', None)
+        or getattr(alumno, 'numero_documento_identidad', None)
+        or ''
+    )
+
+
 def _agregar_cuerpo_boleta_cualitativa(
     doc,
     alumno: Alumnos,
@@ -622,100 +706,43 @@ def _agregar_cuerpo_boleta_cualitativa(
     datos_grupo: Optional[dict] = None,
     aprendizajes_alcanzados=None,
 ):
-    """Genera el contenido completo de una Boleta Informativa de Evaluación Cualitativa."""
+    """Genera el contenido completo del Informe Descriptivo de Educación Primaria."""
     datos_inst = _datos_institucionales()
     datos_grupo = datos_grupo or {}
 
     numero_lapso = getattr(periodo, 'numero_periodo', 1) or 1
     lapso_titulo = NOMBRES_LAPSOS_BOLETA.get(numero_lapso, f'LAPSO {numero_lapso}')
-    anio_actual = timezone.localdate().year
-    periodo_escolar = datos_grupo.get('periodo_escolar') or f'{anio_actual}-{anio_actual + 1}'
-
-    # Nombre del plantel
-    p_plantel = doc.add_paragraph()
-    p_plantel.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    p_plantel.paragraph_format.space_before = Pt(0)
-    p_plantel.paragraph_format.space_after = Pt(6)
-    r_plantel = p_plantel.add_run(datos_inst['nombre_institucion'])
-    r_plantel.font.name = 'Arial'
-    r_plantel.font.size = Pt(10.5)
-    r_plantel.font.bold = True
-
-    # Título principal
-    p_titulo = doc.add_paragraph()
-    p_titulo.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    p_titulo.paragraph_format.space_before = Pt(2)
-    p_titulo.paragraph_format.space_after = Pt(10)
-    p_titulo.paragraph_format.line_spacing = 1.15
-
-    r_t1 = p_titulo.add_run('BOLETA INFORMATIVA DE EVALUACIÓN CUALITATIVA\n')
-    r_t1.font.name = 'Arial'
-    r_t1.font.size = Pt(13)
-    r_t1.font.bold = True
-    r_t1.font.color.rgb = RGBColor(0x1A, 0x3A, 0x5C)
-
-    r_t2 = p_titulo.add_run(f'{lapso_titulo} • PERÍODO ESCOLAR {periodo_escolar}')
-    r_t2.font.name = 'Arial'
-    r_t2.font.size = Pt(10.5)
-    r_t2.font.bold = True
-
-    # Datos del estudiante
-    nombre_alumno = _titulo_case(' '.join(
-        p for p in [
-            getattr(alumno, 'primer_apellido', None),
-            getattr(alumno, 'segundo_apellido', None),
-            getattr(alumno, 'primer_nombre', None),
-            getattr(alumno, 'segundo_nombre', None),
-        ] if p
-    ))
-    if nombre_alumno == '_______________________':
-        nombre_alumno = 'N/A'
-
-    cedula_alumno = (
-        getattr(alumno, 'cedula_escolar', None)
-        or getattr(alumno, 'numero_documento_identidad', None)
-        or 'N/A'
-    )
-    grado_txt = datos_grupo.get('grado') or 'N/A'
-    seccion_txt = datos_grupo.get('seccion') or 'N/A'
-    docente_txt = _titulo_case(datos_grupo.get('docente')) if datos_grupo.get('docente') else 'N/A'
-    representante_txt = (
-        _titulo_case(datos_grupo.get('representante'))
-        if datos_grupo.get('representante') else 'N/A'
+    anio_actual = date.today().year
+    periodo_escolar = (
+        datos_grupo.get('periodo_escolar')
+        or f'{anio_actual}-{anio_actual + 1}'
     )
 
-    tabla_info = doc.add_table(rows=3, cols=2)
-    tabla_info.alignment = WD_TABLE_ALIGNMENT.CENTER
-    tabla_info.autofit = False
-    _set_table_borders(tabla_info, color='64748B', sz='4')
+    nombre_alumno = _nombre_alumno_title(alumno)
+    cedula = _cedula_alumno(alumno)
+    grado_txt = datos_grupo.get('grado') or ''
+    seccion_txt = datos_grupo.get('seccion') or ''
+    fecha_nac = getattr(alumno, 'fecha_nacimiento', None)
+    edad_txt = _calcular_edad(fecha_nac)
+    fecha_nac_txt = _formato_fecha_fecha(fecha_nac)
+    representante_txt = datos_grupo.get('representante') or ''
+    docente_txt = datos_grupo.get('docente') or ''
+    pa_txt = datos_grupo.get('proyecto_aprendizaje') or ''
+    area_personal_txt = getattr(alumno, 'observaciones', None) or ''
 
-    info_filas = [
-        [('Estudiante:', nombre_alumno), ('Cédula Escolar / C.I.:', str(cedula_alumno))],
-        [('Grado:', str(grado_txt)), ('Sección:', str(seccion_txt))],
-        [('Docente de Aula:', docente_txt), ('Representante:', representante_txt)],
-    ]
-    for r_idx, fila in enumerate(info_filas):
-        row = tabla_info.rows[r_idx]
-        for c_idx, (etiqueta, valor) in enumerate(fila):
-            cell = row.cells[c_idx]
-            cell.width = Cm(8.79)
-            cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
-            p = cell.paragraphs[0]
-            p.paragraph_format.space_before = Pt(3)
-            p.paragraph_format.space_after = Pt(3)
-            r_lbl = p.add_run(f'{etiqueta} ')
-            r_lbl.font.name = 'Arial'
-            r_lbl.font.size = Pt(9.5)
-            r_lbl.font.bold = True
-            r_val = p.add_run(valor)
-            r_val.font.name = 'Arial'
-            r_val.font.size = Pt(9.5)
+    sugerencias_items = []
+    for ap in (aprendizajes_alcanzados or []):
+        if isinstance(ap, dict) and ap.get('sugerencias'):
+            s = str(ap['sugerencias']).strip()
+            if s and s not in sugerencias_items:
+                sugerencias_items.append(s)
+    for ev in (evaluaciones or []):
+        s = getattr(ev, 'sugerencias', None) or ''
+        s = s.strip()
+        if s and s not in sugerencias_items:
+            sugerencias_items.append(s)
+    sugerencias_txt = '\n'.join(sugerencias_items)
 
-    p_sp = doc.add_paragraph()
-    p_sp.paragraph_format.space_before = Pt(4)
-    p_sp.paragraph_format.space_after = Pt(4)
-
-    # Normalizar criterios evaluados + aprendizajes alcanzados
     filas_criterios = []
     criterios_vistos = set()
 
@@ -724,17 +751,15 @@ def _agregar_cuerpo_boleta_cualitativa(
         criterio_id = getattr(ev, 'criterio_id', None)
         if criterio_id:
             criterios_vistos.add(criterio_id)
-        materia = getattr(criterio_obj, 'materia_nombre', '') if criterio_obj else ''
-        desc = getattr(criterio_obj, 'descripcion_criterio', '') if criterio_obj else ''
-        if not desc:
-            desc = 'Criterio de evaluación'
+        desc = (
+            getattr(criterio_obj, 'descripcion_criterio', '')
+            if criterio_obj
+            else ''
+        ) or 'Criterio de evaluación'
         indicador = (getattr(ev, 'indicador', '') or '').strip().upper()
-        sugerencias = (getattr(ev, 'sugerencias', '') or '').strip()
         filas_criterios.append({
-            'materia': materia,
             'descripcion': desc,
             'indicador': indicador,
-            'sugerencias': sugerencias,
         })
 
     for ap in (aprendizajes_alcanzados or []):
@@ -747,148 +772,460 @@ def _agregar_cuerpo_boleta_cualitativa(
         if not desc:
             continue
         indicador = (ap.get('indicador') or '').strip().upper()
-        sugerencias = (ap.get('sugerencias') or '').strip()
         filas_criterios.append({
-            'materia': '',
             'descripcion': desc,
             'indicador': indicador,
-            'sugerencias': sugerencias,
         })
 
-    # Tabla de Criterios Cualitativos
-    if filas_criterios:
-        tabla_crit = doc.add_table(rows=len(filas_criterios) + 1, cols=4)
-        tabla_crit.alignment = WD_TABLE_ALIGNMENT.CENTER
-        tabla_crit.autofit = False
-        _set_table_borders(tabla_crit, color='334155', sz='4')
+    while len(filas_criterios) < 4:
+        filas_criterios.append({
+            'descripcion': '',
+            'indicador': '',
+        })
 
-        anchos = [Cm(1.0), Cm(7.7), Cm(3.7), Cm(5.19)]
-        encabezados = ['Nº', 'Criterio / Indicador de Aprendizaje', 'Valoración', 'Sugerencia / Observación']
-        hdr_row = tabla_crit.rows[0]
-        for idx, titulo_col in enumerate(encabezados):
-            cell = hdr_row.cells[idx]
-            cell.width = anchos[idx]
-            cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
-            _set_cell_shading(cell, '1A3A5C')
-            p = cell.paragraphs[0]
-            p.alignment = WD_ALIGN_PARAGRAPH.CENTER if idx in (0, 2) else WD_ALIGN_PARAGRAPH.LEFT
-            p.paragraph_format.space_before = Pt(4)
-            p.paragraph_format.space_after = Pt(4)
-            r = p.add_run(titulo_col)
-            r.font.name = 'Arial'
-            r.font.size = Pt(9.5)
-            r.font.bold = True
-            r.font.color.rgb = RGBColor(0xFF, 0xFF, 0xFF)
+    # =======================================================================
+    # CUERPO DEL DOCUMENTO
+    # =======================================================================
 
-        for row_idx, item in enumerate(filas_criterios, start=1):
-            row = tabla_crit.rows[row_idx]
-            ind = item['indicador']
-            ind_desc = ESCALA_CUALITATIVA.get(ind, '')
-            valoracion_txt = f'{ind} - {ind_desc}' if ind and ind_desc else (ind or 'Sin evaluar')
-            texto_criterio = (
-                f"[{item['materia']}] {item['descripcion']}"
-                if item['materia'] and item['materia'].lower() != 'general'
-                else item['descripcion']
-            )
-            valores_fila = [
-                str(row_idx),
-                texto_criterio,
-                valoracion_txt,
-                item['sugerencias'] or '—',
-            ]
-            for c_idx, val in enumerate(valores_fila):
-                cell = row.cells[c_idx]
-                cell.width = anchos[c_idx]
-                cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
-                if row_idx % 2 == 0:
-                    _set_cell_shading(cell, 'F8FAFC')
-                p = cell.paragraphs[0]
-                p.alignment = WD_ALIGN_PARAGRAPH.CENTER if c_idx in (0, 2) else WD_ALIGN_PARAGRAPH.LEFT
-                p.paragraph_format.space_before = Pt(3)
-                p.paragraph_format.space_after = Pt(3)
-                p.paragraph_format.line_spacing = 1.15
-                r = p.add_run(val)
-                r.font.name = 'Arial'
-                r.font.size = Pt(9)
-                if c_idx == 2 and ind:
-                    r.font.bold = True
-    else:
-        p_vacio = doc.add_paragraph()
-        p_vacio.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        p_vacio.paragraph_format.space_before = Pt(8)
-        p_vacio.paragraph_format.space_after = Pt(8)
-        r_vacio = p_vacio.add_run('No se registraron criterios cualitativos evaluados para este estudiante en el lapso seleccionado.')
-        r_vacio.font.name = 'Arial'
-        r_vacio.font.size = Pt(10)
-        r_vacio.font.italic = True
-
-    # Leyenda de Escala Literal
-    p_ley = doc.add_paragraph()
-    p_ley.paragraph_format.space_before = Pt(10)
-    p_ley.paragraph_format.space_after = Pt(10)
-    p_ley.paragraph_format.line_spacing = 1.15
-    r_ley_t = p_ley.add_run('Escala de Valoración Cualitativa (MPPE Primaria): ')
-    r_ley_t.font.name = 'Arial'
-    r_ley_t.font.size = Pt(8.5)
-    r_ley_t.font.bold = True
-    leyenda_txt = ' | '.join(f'{k}: {v}' for k, v in ESCALA_CUALITATIVA.items()) + '.'
-    r_ley_c = p_ley.add_run(leyenda_txt)
-    r_ley_c.font.name = 'Arial'
-    r_ley_c.font.size = Pt(8.5)
-
-    # Fecha de expedición
-    hoy = timezone.localdate()
-    lugar_exp = datos_inst['municipio'] if datos_inst['municipio'] != '_______________________' else 'la institución'
-    p_fecha = doc.add_paragraph()
-    p_fecha.paragraph_format.space_before = Pt(4)
-    p_fecha.paragraph_format.space_after = Pt(12)
-    r_fecha = p_fecha.add_run(
-        f"Expedido en {lugar_exp}, a los {hoy.day} días del mes de {MESES[hoy.month - 1]} de {hoy.year}."
+    # ---- Subtítulo institucional ----
+    p_inst = doc.add_paragraph()
+    p_inst.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    p_inst.paragraph_format.space_before = Pt(0)
+    p_inst.paragraph_format.space_after = Pt(2)
+    p_inst.paragraph_format.line_spacing = 1.0
+    r_inst = p_inst.add_run(
+        f"{datos_inst['nombre_institucion']} - {datos_inst['municipio']}, {datos_inst['parroquia']}"
     )
-    r_fecha.font.name = 'Arial'
-    r_fecha.font.size = Pt(9.5)
+    r_inst.font.name = 'Arial'
+    r_inst.font.size = Pt(9)
 
-    # Cuadro de Firmas (3 columnas: Docente de Aula, Director(a) del Plantel, Representante)
-    tabla_firmas = doc.add_table(rows=3, cols=3)
-    tabla_firmas.alignment = WD_TABLE_ALIGNMENT.CENTER
-    tabla_firmas.autofit = False
-    _set_table_borders(tabla_firmas, color='000000', sz='4')
+    p_dir = doc.add_paragraph()
+    p_dir.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    p_dir.paragraph_format.space_before = Pt(0)
+    p_dir.paragraph_format.space_after = Pt(6)
+    p_dir.paragraph_format.line_spacing = 1.0
+    r_dir = p_dir.add_run(
+        f"Dirección: {datos_inst['direccion']} | Correo: {datos_inst['correo']} | "
+        f"Cód. DEA: {datos_inst['cod_dea']}"
+    )
+    r_dir.font.name = 'Arial'
+    r_dir.font.size = Pt(8.5)
 
-    col_w = Cm(5.86)
-    firmas_filas = [
-        [
-            ('DOCENTE DE AULA', True),
-            ('DIRECTOR(A) DEL PLANTEL', True),
-            ('REPRESENTANTE', True),
-        ],
-        [
-            (f'Nombre: {docente_txt}', False),
-            (f"Nombre: {datos_inst['director_institucion_nombre']}", False),
-            (f'Nombre: {representante_txt}', False),
-        ],
-        [
-            ('Firma:', False),
-            ('Firma y Sello:', False),
-            ('Firma:', False),
-        ],
-    ]
-    for r_idx, fila in enumerate(firmas_filas):
-        row = tabla_firmas.rows[r_idx]
-        for c_idx, (texto, negrita) in enumerate(fila):
-            cell = row.cells[c_idx]
-            cell.width = col_w
-            cell.vertical_alignment = WD_ALIGN_VERTICAL.TOP
+    # ---- Título del documento ----
+    p_titulo = doc.add_paragraph()
+    p_titulo.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    p_titulo.paragraph_format.space_before = Pt(4)
+    p_titulo.paragraph_format.space_after = Pt(0)
+    p_titulo.paragraph_format.line_spacing = 1.0
+    r_t1 = p_titulo.add_run('INFORME DESCRIPTIVO DE EDUCACIÓN PRIMARIA')
+    r_t1.font.name = 'Arial'
+    r_t1.font.size = Pt(14)
+    r_t1.font.bold = True
+
+    p_lapso = doc.add_paragraph()
+    p_lapso.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    p_lapso.paragraph_format.space_before = Pt(0)
+    p_lapso.paragraph_format.space_after = Pt(0)
+    p_lapso.paragraph_format.line_spacing = 1.0
+    r_l = p_lapso.add_run(lapso_titulo)
+    r_l.font.name = 'Arial'
+    r_l.font.size = Pt(12)
+    r_l.font.bold = True
+
+    p_anio = doc.add_paragraph()
+    p_anio.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    p_anio.paragraph_format.space_before = Pt(0)
+    p_anio.paragraph_format.space_after = Pt(10)
+    p_anio.paragraph_format.line_spacing = 1.0
+    r_a = p_anio.add_run(f'AÑO ESCOLAR: {periodo_escolar}')
+    r_a.font.name = 'Arial'
+    r_a.font.size = Pt(11)
+    r_a.font.bold = True
+
+    # ---- Tabla de datos del estudiante ----
+    tabla_est = doc.add_table(rows=5, cols=4)
+    tabla_est.alignment = WD_TABLE_ALIGNMENT.CENTER
+    tabla_est.autofit = False
+    _set_table_borders(tabla_est, color=COLOR_BORDE_SUTIL, sz='4')
+
+    anchos_est = [Cm(3.2), Cm(6.2), Cm(3.2), Cm(5.39)]
+
+    for r_idx in range(5):
+        for c_idx in range(4):
+            cell = tabla_est.rows[r_idx].cells[c_idx]
+            cell.width = anchos_est[c_idx]
+            cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
             p = cell.paragraphs[0]
-            p.alignment = WD_ALIGN_PARAGRAPH.CENTER if r_idx == 0 else WD_ALIGN_PARAGRAPH.LEFT
             p.paragraph_format.space_before = Pt(3)
             p.paragraph_format.space_after = Pt(3)
-            r = p.add_run(texto)
-            r.font.name = 'Arial'
-            r.font.size = Pt(8.5)
-            if negrita:
-                r.font.bold = True
+            p.paragraph_format.line_spacing = 1.0
 
-    tabla_firmas.rows[2].height = Cm(1.8)
+    # Fila 0: ESTUDIANTE (cols 0-1 merged) | C.E./C.I (cols 2-3 merged)
+    celda_est = tabla_est.rows[0].cells[0].merge(tabla_est.rows[0].cells[1])
+    celda_est.width = Cm(9.4)
+    _rellenar_celda_etiqueta_valor(celda_est, 'ESTUDIANTE:', nombre_alumno, ancho=Cm(9.4))
+    celda_ce = tabla_est.rows[0].cells[2].merge(tabla_est.rows[0].cells[3])
+    celda_ce.width = Cm(8.59)
+    _rellenar_celda_etiqueta_valor(celda_ce, 'C.E./C.I:', cedula, ancho=Cm(8.59))
+
+    # Fila 1: Grado | Sección | Edad | Fecha de Nacimiento
+    _rellenar_celda_etiqueta_valor(tabla_est.rows[1].cells[0], 'Grado:', grado_txt, ancho=Cm(3.2))
+    _rellenar_celda_etiqueta_valor(tabla_est.rows[1].cells[1], 'Sección:', seccion_txt, ancho=Cm(6.2))
+    _rellenar_celda_etiqueta_valor(tabla_est.rows[1].cells[2], 'Edad:', edad_txt, ancho=Cm(3.2))
+    _rellenar_celda_etiqueta_valor(tabla_est.rows[1].cells[3], 'Fecha de Nacimiento:', fecha_nac_txt, ancho=Cm(5.39))
+
+    # Fila 2: Representante (merged 4 cols)
+    celda_rep = tabla_est.rows[2].cells[0]
+    for c in range(1, 4):
+        celda_rep = celda_rep.merge(tabla_est.rows[2].cells[c])
+    celda_rep.width = Cm(17.99)
+    _rellenar_celda_etiqueta_valor(celda_rep, 'Representante:', representante_txt, ancho=Cm(17.99))
+
+    # Fila 3: Docente del Grado (merged 4 cols)
+    celda_doc = tabla_est.rows[3].cells[0]
+    for c in range(1, 4):
+        celda_doc = celda_doc.merge(tabla_est.rows[3].cells[c])
+    celda_doc.width = Cm(17.99)
+    _rellenar_celda_etiqueta_valor(celda_doc, 'Docente del Grado:', docente_txt, ancho=Cm(17.99))
+
+    # Fila 4: P.A. (merged 4 cols)
+    celda_pa = tabla_est.rows[4].cells[0]
+    for c in range(1, 4):
+        celda_pa = celda_pa.merge(tabla_est.rows[4].cells[c])
+    celda_pa.width = Cm(17.99)
+    _rellenar_celda_etiqueta_valor(celda_pa, 'P.A.:', pa_txt, ancho=Cm(17.99))
+
+    p_sp = doc.add_paragraph()
+    p_sp.paragraph_format.space_before = Pt(6)
+    p_sp.paragraph_format.space_after = Pt(6)
+
+    # =======================================================================
+    # BLOQUE DE EVALUACIÓN CUALITATIVA
+    # =======================================================================
+
+    # ---- Bloque A: Área Personal | Criterios ----
+    tabla_bloque_a = doc.add_table(rows=1, cols=2)
+    tabla_bloque_a.alignment = WD_TABLE_ALIGNMENT.CENTER
+    tabla_bloque_a.autofit = False
+    _set_table_borders(tabla_bloque_a, color=COLOR_BORDE_SUTIL, sz='4')
+
+    celda_area = tabla_bloque_a.rows[0].cells[0]
+    celda_area.width = Cm(12.5)
+    _set_cell_shading(celda_area, COLOR_ENCABEZADO_TABLA)
+    p_area = celda_area.paragraphs[0]
+    p_area.alignment = WD_ALIGN_PARAGRAPH.LEFT
+    p_area.paragraph_format.space_before = Pt(4)
+    p_area.paragraph_format.space_after = Pt(4)
+    r_area = p_area.add_run('Área Personal:')
+    r_area.font.name = 'Arial'
+    r_area.font.size = Pt(10)
+    r_area.font.bold = True
+    r_area.font.color.rgb = RGBColor(0xFF, 0xFF, 0xFF)
+
+    celda_crit = tabla_bloque_a.rows[0].cells[1]
+    celda_crit.width = Cm(5.49)
+    _set_cell_shading(celda_crit, COLOR_ENCABEZADO_TABLA)
+    p_crit = celda_crit.paragraphs[0]
+    p_crit.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    p_crit.paragraph_format.space_before = Pt(4)
+    p_crit.paragraph_format.space_after = Pt(4)
+    r_crit = p_crit.add_run('Criterios')
+    r_crit.font.name = 'Arial'
+    r_crit.font.size = Pt(10)
+    r_crit.font.bold = True
+    r_crit.font.color.rgb = RGBColor(0xFF, 0xFF, 0xFF)
+
+    fila_contenido_a = tabla_bloque_a.add_row()
+    celda_area_txt = fila_contenido_a.cells[0]
+    celda_area_txt.width = Cm(12.5)
+    if area_personal_txt:
+        _rellenar_celda_texto_multi(celda_area_txt, area_personal_txt, ancho=Cm(12.5))
+    else:
+        for _ in range(3):
+            p_v = celda_area_txt.add_paragraph()
+            p_v.paragraph_format.space_before = Pt(0)
+            p_v.paragraph_format.space_after = Pt(0)
+            p_v.paragraph_format.line_spacing = 1.0
+            r_v = p_v.add_run('')
+            r_v.font.name = 'Arial'
+            r_v.font.size = Pt(10)
+
+    celda_crit_txt = fila_contenido_a.cells[1]
+    celda_crit_txt.width = Cm(5.49)
+    p_crit_txt = celda_crit_txt.paragraphs[0]
+    p_crit_txt.alignment = WD_ALIGN_PARAGRAPH.LEFT
+    p_crit_txt.paragraph_format.space_before = Pt(4)
+    p_crit_txt.paragraph_format.space_after = Pt(4)
+    r_crit_txt = p_crit_txt.add_run('')
+    r_crit_txt.font.name = 'Arial'
+    r_crit_txt.font.size = Pt(10)
+
+    p_sp2 = doc.add_paragraph()
+    p_sp2.paragraph_format.space_before = Pt(4)
+    p_sp2.paragraph_format.space_after = Pt(4)
+
+    # ---- Bloque B: Aprendizajes Alcanzados (matriz de criterios) ----
+    n_filas_b = len(filas_criterios) + 1
+    tabla_bloque_b = doc.add_table(rows=n_filas_b, cols=6)
+    tabla_bloque_b.alignment = WD_TABLE_ALIGNMENT.CENTER
+    tabla_bloque_b.autofit = False
+    _set_table_borders(tabla_bloque_b, color=COLOR_BORDE_SUTIL, sz='4')
+
+    anchos_b = [Cm(12.5), Cm(1.1), Cm(1.1), Cm(1.1), Cm(1.1), Cm(1.1)]
+
+    hdr = tabla_bloque_b.rows[0]
+    celda_h0 = hdr.cells[0]
+    celda_h0.width = anchos_b[0]
+    _set_cell_shading(celda_h0, COLOR_ENCABEZADO_TABLA)
+    p_h0 = celda_h0.paragraphs[0]
+    p_h0.alignment = WD_ALIGN_PARAGRAPH.LEFT
+    p_h0.paragraph_format.space_before = Pt(4)
+    p_h0.paragraph_format.space_after = Pt(4)
+    r_h0 = p_h0.add_run('Aprendizajes Alcanzados:')
+    r_h0.font.name = 'Arial'
+    r_h0.font.size = Pt(10)
+    r_h0.font.bold = True
+    r_h0.font.color.rgb = RGBColor(0xFF, 0xFF, 0xFF)
+
+    for i, ind in enumerate(INDICADORES, start=1):
+        cell = hdr.cells[i]
+        cell.width = anchos_b[i]
+        _set_cell_shading(cell, COLOR_ENCABEZADO_TABLA)
+        p = cell.paragraphs[0]
+        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        p.paragraph_format.space_before = Pt(4)
+        p.paragraph_format.space_after = Pt(4)
+        r = p.add_run(ind)
+        r.font.name = 'Arial'
+        r.font.size = Pt(10)
+        r.font.bold = True
+        r.font.color.rgb = RGBColor(0xFF, 0xFF, 0xFF)
+
+    for row_idx, item in enumerate(filas_criterios, start=1):
+        row = tabla_bloque_b.rows[row_idx]
+        cell_desc = row.cells[0]
+        cell_desc.width = anchos_b[0]
+        cell_desc.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
+        if row_idx % 2 == 0:
+            _set_cell_shading(cell_desc, COLOR_FILA_ALTERNA)
+        p_desc = cell_desc.paragraphs[0]
+        p_desc.alignment = WD_ALIGN_PARAGRAPH.LEFT
+        p_desc.paragraph_format.space_before = Pt(3)
+        p_desc.paragraph_format.space_after = Pt(3)
+        p_desc.paragraph_format.line_spacing = 1.0
+        r_desc = p_desc.add_run(item['descripcion'])
+        r_desc.font.name = 'Arial'
+        r_desc.font.size = Pt(9.5)
+
+        indicador = item['indicador']
+        for i, ind in enumerate(INDICADORES, start=1):
+            cell = row.cells[i]
+            cell.width = anchos_b[i]
+            cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
+            if row_idx % 2 == 0:
+                _set_cell_shading(cell, COLOR_FILA_ALTERNA)
+            p = cell.paragraphs[0]
+            p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            p.paragraph_format.space_before = Pt(3)
+            p.paragraph_format.space_after = Pt(3)
+            if indicador == ind:
+                r = p.add_run('X')
+                r.font.name = 'Arial'
+                r.font.size = Pt(10)
+                r.font.bold = True
+            else:
+                r = p.add_run('')
+                r.font.name = 'Arial'
+                r.font.size = Pt(10)
+
+    p_sp3 = doc.add_paragraph()
+    p_sp3.paragraph_format.space_before = Pt(6)
+    p_sp3.paragraph_format.space_after = Pt(6)
+
+    # =======================================================================
+    # BLOQUE DE SUGERENCIAS Y LEYENDA
+    # =======================================================================
+
+    tabla_sug = doc.add_table(rows=2, cols=1)
+    tabla_sug.alignment = WD_TABLE_ALIGNMENT.CENTER
+    tabla_sug.autofit = False
+    _set_table_borders(tabla_sug, color=COLOR_BORDE_SUTIL, sz='4')
+
+    celda_sug_tit = tabla_sug.rows[0].cells[0]
+    celda_sug_tit.width = Cm(17.99)
+    _set_cell_shading(celda_sug_tit, COLOR_ENCABEZADO_TABLA)
+    p_sug_tit = celda_sug_tit.paragraphs[0]
+    p_sug_tit.alignment = WD_ALIGN_PARAGRAPH.LEFT
+    p_sug_tit.paragraph_format.space_before = Pt(4)
+    p_sug_tit.paragraph_format.space_after = Pt(4)
+    r_sug_tit = p_sug_tit.add_run('Sugerencias:')
+    r_sug_tit.font.name = 'Arial'
+    r_sug_tit.font.size = Pt(10)
+    r_sug_tit.font.bold = True
+    r_sug_tit.font.color.rgb = RGBColor(0xFF, 0xFF, 0xFF)
+
+    celda_sug_txt = tabla_sug.rows[1].cells[0]
+    celda_sug_txt.width = Cm(17.99)
+    if sugerencias_txt:
+        _rellenar_celda_texto_multi(celda_sug_txt, sugerencias_txt, ancho=Cm(17.99))
+    else:
+        for _ in range(3):
+            p_v = celda_sug_txt.add_paragraph()
+            p_v.paragraph_format.space_before = Pt(0)
+            p_v.paragraph_format.space_after = Pt(0)
+            p_v.paragraph_format.line_spacing = 1.0
+            r_v = p_v.add_run('')
+            r_v.font.name = 'Arial'
+            r_v.font.size = Pt(10)
+
+    p_sp4 = doc.add_paragraph()
+    p_sp4.paragraph_format.space_before = Pt(6)
+    p_sp4.paragraph_format.space_after = Pt(6)
+
+    p_ley = doc.add_paragraph()
+    p_ley.alignment = WD_ALIGN_PARAGRAPH.LEFT
+    p_ley.paragraph_format.space_before = Pt(0)
+    p_ley.paragraph_format.space_after = Pt(10)
+    p_ley.paragraph_format.line_spacing = 1.15
+    r_ley_t = p_ley.add_run('Criterios:  ')
+    r_ley_t.font.name = 'Arial'
+    r_ley_t.font.size = Pt(9.5)
+    r_ley_t.font.bold = True
+    r_ley_c = p_ley.add_run(
+        'PL: Plenamente Logrado      L: Logrado      PM: Por Mejorar      EP: En Proceso      I: Iniciado'
+    )
+    r_ley_c.font.name = 'Arial'
+    r_ley_c.font.size = Pt(9.5)
+
+    p_sp5 = doc.add_paragraph()
+    p_sp5.paragraph_format.space_before = Pt(8)
+    p_sp5.paragraph_format.space_after = Pt(8)
+
+    # =======================================================================
+    # CUADRO DE FIRMAS Y FECHA DE ENTREGA
+    # =======================================================================
+
+    tabla_firmas = doc.add_table(rows=4, cols=3)
+    tabla_firmas.alignment = WD_TABLE_ALIGNMENT.CENTER
+    tabla_firmas.autofit = False
+    _no_outer_borders(tabla_firmas)
+
+    col_w_f = Cm(5.997)
+
+    c1 = tabla_firmas.rows[0].cells[0]
+    c1.width = col_w_f
+    _rellenar_celda_centrado(c1, 'Docente del Grado:', negrita=True, tamano=9.5)
+
+    c2 = tabla_firmas.rows[0].cells[1]
+    c2.width = col_w_f
+    _rellenar_celda_centrado(c2, 'Sello', negrita=True, tamano=9.5)
+
+    director_cargo = datos_inst.get('director_cargo') or 'Directora'
+    c3 = tabla_firmas.rows[0].cells[2]
+    c3.width = col_w_f
+    _rellenar_celda_centrado(c3, f'{director_cargo} / Director:', negrita=True, tamano=9.5)
+
+    _rellenar_celda_linea_firma(tabla_firmas.rows[1].cells[0], col_w_f)
+    _rellenar_celda_centrado(tabla_firmas.rows[1].cells[1], '', tamano=9.5)
+    _rellenar_celda_linea_firma(tabla_firmas.rows[1].cells[2], col_w_f)
+    tabla_firmas.rows[1].height = Cm(1.8)
+
+    _rellenar_celda_centrado(tabla_firmas.rows[2].cells[0], docente_txt or '_______________________', tamano=9)
+    _rellenar_celda_centrado(tabla_firmas.rows[2].cells[1], 'Sello Húmedo', tamano=9)
+    _rellenar_celda_centrado(tabla_firmas.rows[2].cells[2], datos_inst['director_institucion_nombre'] or '_______________________', tamano=9)
+
+    celda_fecha = tabla_firmas.rows[3].cells[0]
+    for c in range(1, 3):
+        celda_fecha = celda_fecha.merge(tabla_firmas.rows[3].cells[c])
+    celda_fecha.width = Cm(17.99)
+    hoy = date.today()
+    fecha_entrega_txt = hoy.strftime('%d/%m/%Y')
+    p_fe = celda_fecha.paragraphs[0]
+    p_fe.alignment = WD_ALIGN_PARAGRAPH.LEFT
+    p_fe.paragraph_format.space_before = Pt(6)
+    p_fe.paragraph_format.space_after = Pt(0)
+    p_fe.paragraph_format.line_spacing = 1.0
+    r_fe_lbl = p_fe.add_run('Fecha de entrega: ')
+    r_fe_lbl.font.name = 'Arial'
+    r_fe_lbl.font.size = Pt(9.5)
+    r_fe_lbl.font.bold = True
+    r_fe_val = p_fe.add_run(fecha_entrega_txt)
+    r_fe_val.font.name = 'Arial'
+    r_fe_val.font.size = Pt(9.5)
+
+
+
+
+def _rellenar_celda_etiqueta_valor(cell, etiqueta, valor, ancho, negrita_etiqueta=True, blanco=False):
+    """Rellena una celda con 'Etiqueta: Valor' usando la etiqueta en negrita."""
+    cell.width = ancho
+    cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
+    p = cell.paragraphs[0]
+    p.alignment = WD_ALIGN_PARAGRAPH.LEFT
+    p.paragraph_format.space_before = Pt(3)
+    p.paragraph_format.space_after = Pt(3)
+    p.paragraph_format.line_spacing = 1.0
+    r_lbl = p.add_run(f'{etiqueta} ')
+    r_lbl.font.name = 'Arial'
+    r_lbl.font.size = Pt(9.5)
+    r_lbl.font.bold = negrita_etiqueta
+    if blanco:
+        r_lbl.font.color.rgb = RGBColor(0xFF, 0xFF, 0xFF)
+    r_val = p.add_run(valor)
+    r_val.font.name = 'Arial'
+    r_val.font.size = Pt(9.5)
+    if blanco:
+        r_val.font.color.rgb = RGBColor(0xFF, 0xFF, 0xFF)
+        r_val.font.bold = True
+
+
+def _rellenar_celda_texto_multi(cell, texto, ancho):
+    """Rellena una celda con texto multilínea (soporta saltos de línea \n)."""
+    cell.width = ancho
+    cell.vertical_alignment = WD_ALIGN_VERTICAL.TOP
+    lineas = str(texto).split('\n')
+    primera = True
+    for linea in lineas:
+        if primera:
+            p = cell.paragraphs[0]
+            primera = False
+        else:
+            p = cell.add_paragraph()
+        p.alignment = WD_ALIGN_PARAGRAPH.LEFT
+        p.paragraph_format.space_before = Pt(0)
+        p.paragraph_format.space_after = Pt(0)
+        p.paragraph_format.line_spacing = 1.0
+        r = p.add_run(linea)
+        r.font.name = 'Arial'
+        r.font.size = Pt(10)
+
+
+def _rellenar_celda_centrado(cell, texto, negrita=False, tamano=9.5):
+    """Rellena una celda con texto centrado."""
+    cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
+    p = cell.paragraphs[0]
+    p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    p.paragraph_format.space_before = Pt(2)
+    p.paragraph_format.space_after = Pt(2)
+    p.paragraph_format.line_spacing = 1.0
+    r = p.add_run(texto)
+    r.font.name = 'Arial'
+    r.font.size = Pt(tamano)
+    r.font.bold = negrita
+
+
+def _rellenar_celda_linea_firma(cell, ancho):
+    """Crea una celda con una línea de firma (guion bajo bajo el texto vacío)."""
+    cell.width = ancho
+    cell.vertical_alignment = WD_ALIGN_VERTICAL.BOTTOM
+    p = cell.paragraphs[0]
+    p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    p.paragraph_format.space_before = Pt(0)
+    p.paragraph_format.space_after = Pt(0)
+    p.paragraph_format.line_spacing = 1.0
+    r = p.add_run('_' * 28)
+    r.font.name = 'Arial'
+    r.font.size = Pt(10)
 
 
 def generar_docx_boleta_cualitativa(
