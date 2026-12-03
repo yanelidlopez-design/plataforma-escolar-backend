@@ -14,6 +14,7 @@ import RecuperarContrasena from './pages/RecuperarContrasena';
 import InscripcionExterna from './pages/InscripcionExterna';
 import AsistenciaPublica from './pages/AsistenciaPublica';
 import RegistroPersonalPublico from './pages/RegistroPersonalPublico';
+import CalificacionPublica from './pages/CalificacionPublica';
 import UrlExternaPublica from './components/urlsExternas/UrlExternaPublica';
 
 /**
@@ -41,6 +42,7 @@ function App() {
       <Route path="/asistencia-publica/:token" element={<AsistenciaPublica />} />
       <Route path="/asistencia/:token" element={<AsistenciaPublica />} />
       <Route path="/registro-personal/:token" element={<RegistroPersonalPublico />} />
+      <Route path="/calificaciones-publica/:token" element={<CalificacionPublica />} />
 
       {/* Rutas protegidas del panel admin bajo /admin/dashboard/* */}
       <Route
