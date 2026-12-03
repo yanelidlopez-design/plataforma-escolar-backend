@@ -321,11 +321,11 @@ def test_exportar_boleta_excel_conserva_plantilla_y_datos(api_client, usuario_ad
     assert 'PRIMER LAPSO PEDAGÓGICO' in texto  # nosec B101
     assert 'Ana Estudiante' in texto  # nosec B101
     assert 'ESTUDIANTE:' in texto  # nosec B101
-    assert 'C.E./C.I:' in texto  # nosec B101
+    assert 'C.E./C.I.:' in texto  # nosec B101
     assert 'Grado:' in texto  # nosec B101
     assert 'Sección:' in texto  # nosec B101
     assert 'Edad:' in texto  # nosec B101
-    assert 'Fecha de Nacimiento:' in texto  # nosec B101
+    assert 'Fecha de Nac.:' in texto  # nosec B101
     assert 'Representante:' in texto  # nosec B101
     assert 'Docente del Grado:' in texto  # nosec B101
     assert 'P.A.:' in texto  # nosec B101

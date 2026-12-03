@@ -178,18 +178,23 @@ class TestBoletaCualitativaDocx:
                     for cell in row.cells
                 ]
             )
+            hoy = date.today()
+            edad_esperada = hoy.year - 2017
+            if (hoy.month, hoy.day) < (3, 14):
+                edad_esperada -= 1
             assert 'INFORME DESCRIPTIVO DE EDUCACIÓN PRIMARIA' in texto_completo  # nosec B101
             assert 'SEGUNDO LAPSO PEDAGÓGICO' in texto_completo  # nosec B101
-            assert 'AÑO ESCOLAR: Año Escolar 2025-2026' in texto_completo  # nosec B101
+            assert 'AÑO ESCOLAR: 2025-2026' in texto_completo  # nosec B101
             assert 'ESTUDIANTE:' in texto_completo  # nosec B101
             assert 'Sofía Ramírez' in texto_completo  # nosec B101
-            assert 'C.E./C.I:' in texto_completo  # nosec B101
+            assert 'C.E./C.I.:' in texto_completo  # nosec B101
             assert 'CE-BOL-101' in texto_completo  # nosec B101
             assert 'Grado:' in texto_completo  # nosec B101
             assert 'Tercer Grado' in texto_completo  # nosec B101
             assert 'Sección:' in texto_completo  # nosec B101
             assert 'Edad:' in texto_completo  # nosec B101
-            assert 'Fecha de Nacimiento:' in texto_completo  # nosec B101
+            assert f'Edad: {edad_esperada}' in texto_completo  # nosec B101
+            assert 'Fecha de Nac.:' in texto_completo  # nosec B101
             assert '14/03/2017' in texto_completo  # nosec B101
             assert 'Representante:' in texto_completo  # nosec B101
             assert 'Docente del Grado:' in texto_completo  # nosec B101
@@ -213,11 +218,12 @@ class TestBoletaCualitativaDocx:
             assert 'I: Iniciado' in texto_completo  # nosec B101
             assert 'Sello' in texto_completo  # nosec B101
             assert 'Fecha de entrega:' in texto_completo  # nosec B101
+            assert all(table.autofit is False for table in doc.tables)  # nosec B101
 
     def test_descarga_boleta_docx_con_campos_legacy_nulos_no_falla(
         self, api_client, admin_user, tablas_academicas_boleta
     ):
-        """Sin inscripción, sin docente, sin representante y sin criterios evaluados -> HTTP 200."""
+        """Sin inscripción, docente, representante o criterios evaluados -> HTTP 200."""
         alumno = Alumnos.objects.create(
             primer_nombre='Mateo',
             primer_apellido='López',
@@ -242,6 +248,43 @@ class TestBoletaCualitativaDocx:
         contenido = b''.join(response.streaming_content)
         doc = docx.Document(io.BytesIO(contenido))
         assert len(doc.tables) >= 2  # nosec B101
+
+    @pytest.mark.parametrize(
+        'fecha_nacimiento',
+        [None, date.today() + timedelta(days=1)],
+        ids=['fecha-ausente', 'edad-negativa'],
+    )
+    def test_generar_docx_con_edad_no_calculable_muestra_guion(
+        self, tablas_legacy, tablas_academicas_boleta, fecha_nacimiento
+    ):
+        alumno = Alumnos.objects.create(
+            primer_nombre='Mateo',
+            primer_apellido='López',
+            numero_documento_identidad='V-BOL-EDAD',
+            fecha_nacimiento=date(2017, 8, 22),
+            genero='M',
+            fecha_inscripcion_inicial=date(2025, 9, 16),
+        )
+        alumno.fecha_nacimiento = fecha_nacimiento
+        periodo = PeriodoCalificacion.objects.create(
+            numero_periodo=1,
+            fecha_limite=timezone.now() + timedelta(days=30),
+            activo_manual=True,
+        )
+
+        contenido, _ = generar_docx_boletas_lote([
+            (alumno, periodo, [], {'grado': '1er Grado', 'seccion': 'A'}, []),
+        ])
+        doc = docx.Document(contenido)
+        texto_completo = '\n'.join(
+            cell.text
+            for table in doc.tables
+            for row in table.rows
+            for cell in row.cells
+        )
+
+        assert 'Edad: —' in texto_completo  # nosec B101
+        assert all(table.autofit is False for table in doc.tables)  # nosec B101
 
     def test_generar_docx_boletas_lote_con_saltos_de_pagina(
         self, tablas_legacy, tablas_academicas_boleta

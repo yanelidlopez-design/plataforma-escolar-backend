@@ -12,16 +12,19 @@ import django, os, subprocess
 os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'config.settings')
 django.setup()
 from django.db import connection
-with connection.cursor() as cursor:
-    cursor.execute(\"SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'buzon_soporte'\")
-    tabla_existe = cursor.fetchone()[0] > 0
-    cursor.execute(\"SELECT COUNT(*) FROM django_migrations WHERE app = 'core' AND name = '0003_buzonsoporte'\")
-    migracion_aplicada = cursor.fetchone()[0] > 0
-if tabla_existe and not migracion_aplicada:
-    print('Tabla buzon_soporte existe pero migración no registrada. Aplicando --fake...')
-    subprocess.check_call(['python', 'manage.py', 'migrate', 'core', '0003_buzonsoporte', '--fake'])
+if 'django_migrations' not in connection.introspection.table_names():
+    print('Tabla django_migrations aún no existe. Se inicializará con migrate.')
 else:
-    print('Estado de buzon_soporte consistente. Sin acción necesaria.')
+    with connection.cursor() as cursor:
+        cursor.execute(\"SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'buzon_soporte'\")
+        tabla_existe = cursor.fetchone()[0] > 0
+        cursor.execute(\"SELECT COUNT(*) FROM django_migrations WHERE app = 'core' AND name = '0003_buzonsoporte'\")
+        migracion_aplicada = cursor.fetchone()[0] > 0
+    if tabla_existe and not migracion_aplicada:
+        print('Tabla buzon_soporte existe pero migración no registrada. Aplicando --fake...')
+        subprocess.check_call(['python', 'manage.py', 'migrate', 'core', '0003_buzonsoporte', '--fake'])
+    else:
+        print('Estado de buzon_soporte consistente. Sin acción necesaria.')
 "
 
 python manage.py migrate --noinput
