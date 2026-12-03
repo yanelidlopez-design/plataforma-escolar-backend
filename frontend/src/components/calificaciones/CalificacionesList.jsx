@@ -10,6 +10,7 @@ import {
   Trash2,
   Globe,
 } from 'lucide-react';
+import { toast } from 'react-toastify';
 import { downloadFile } from '../../utils/downloadFile';
 import {
   getEvaluacionesCualitativas,
@@ -238,10 +239,19 @@ export default function CalificacionesList() {
         alumno.id_alumno,
         filtros.id_periodo,
       );
-      await downloadFile(
-        response,
-        `boleta_${alumno.id_alumno}.${formato === 'excel' ? 'xlsx' : 'pdf'}`,
+      const cedula = (alumno.cedula_escolar || alumno.numero_documento_identidad || alumno.id_alumno)
+        .toString()
+        .replace(/[^A-Za-z0-9_-]/g, '_');
+      const periodoSeleccionado = periodos.find(
+        (p) => String(p.id) === String(filtros.id_periodo),
       );
+      const numeroLapso = periodoSeleccionado?.numero_periodo || filtros.id_periodo;
+      const ext = formato === 'pdf' ? 'pdf' : 'docx';
+      const nombreDescarga =
+        ext === 'docx'
+          ? `Boleta_${cedula}_Lapso${numeroLapso}.docx`
+          : `Boleta_${cedula}.pdf`;
+      await downloadFile(response, nombreDescarga);
     } catch (exportError) {
       console.error(`Error al exportar boleta ${formato}:`, exportError);
       let mensaje = exportError.message || 'No se pudo descargar la boleta.';
@@ -253,9 +263,10 @@ export default function CalificacionesList() {
           console.error('No se pudo leer el error devuelto por la exportación:', parseError);
         }
       } else {
-        mensaje = exportError.response?.data?.detail || mensaje;
+        mensaje = exportError.response?.data?.detail || exportError.response?.data?.error || mensaje;
       }
       setError(mensaje);
+      toast.error(mensaje);
     } finally {
       setDescargasBoleta((prev) => ({ ...prev, [clave]: false }));
     }
@@ -574,23 +585,14 @@ export default function CalificacionesList() {
                         <div className="flex justify-center gap-2">
                           <button
                             type="button"
-                            onClick={() => handleDescargarBoleta(alumno, 'pdf')}
-                            disabled={descargasBoleta[`${alumno.id_alumno}-pdf`]}
-                            className="rounded-md p-2 text-red-700 hover:bg-red-50 disabled:opacity-50"
-                            title="Descargar boleta en PDF"
-                            aria-label={`Descargar boleta PDF de ${nombreCompleto}`}
+                            onClick={() => handleDescargarBoleta(alumno, 'docx')}
+                            disabled={descargasBoleta[`${alumno.id_alumno}-docx`]}
+                            className="inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 disabled:opacity-50"
+                            title="Descargar Boleta (Word)"
+                            aria-label={`Descargar Boleta (Word) de ${nombreCompleto}`}
                           >
-                            <FileDown className="h-4 w-4" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDescargarBoleta(alumno, 'excel')}
-                            disabled={descargasBoleta[`${alumno.id_alumno}-excel`]}
-                            className="rounded-md p-2 text-green-700 hover:bg-green-50 disabled:opacity-50"
-                            title="Descargar boleta en Excel"
-                            aria-label={`Descargar boleta Excel de ${nombreCompleto}`}
-                          >
-                            <FileSpreadsheet className="h-4 w-4" />
+                            <FileText className="h-4 w-4" />
+                            <span>Word</span>
                           </button>
                           <button
                             onClick={() => {

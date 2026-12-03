@@ -1,0 +1,249 @@
+"""
+Tests unitarios para la exportación de Boleta Informativa de Evaluación Cualitativa
+en formato Word (.docx).
+
+Cubren:
+  1. Descarga HTTP 200 de boleta .docx con criterios, valoraciones y sugerencias.
+  2. Manejo seguro (HTTP 200 sin error 500) cuando existen campos legacy nulos
+     o el estudiante no tiene inscripción/docente/criterios evaluados.
+  3. Generación en lote con saltos de página entre estudiantes.
+"""
+
+import io
+from datetime import date, timedelta
+
+import docx
+import pytest
+from django.db import connection
+from django.utils import timezone
+from rest_framework import status
+from rest_framework.test import APIClient
+
+from apps.academico.models import (
+    Alumnos,
+    CriterioEvaluacion,
+    CriterioPeriodo,
+    EvaluacionLapsoCriterio,
+    GruposAcademicos,
+    Inscripciones,
+    PeriodoCalificacion,
+)
+from apps.academico.reports_docx import generar_docx_boletas_lote
+from apps.core.models import (
+    GradosAcademicos,
+    NivelesEducativos,
+    PeriodosAcademicos,
+    Secciones,
+    Turnos,
+    Usuarios,
+)
+
+
+@pytest.fixture
+def api_client():
+    return APIClient()
+
+
+@pytest.fixture
+def admin_user(tablas_legacy):
+    return Usuarios.objects.create(
+        nombre_usuario='admin_boleta_docx',
+        clave_hash='pbkdf2_sha256$260000$test$testhash',
+        email='admin_boleta_docx@test.com',
+        rol='admin',
+        activo=True,
+    )
+
+
+@pytest.fixture
+def tablas_academicas_boleta(transactional_db):
+    """Crea las tablas legacy académicas necesarias y las limpia en teardown."""
+    modelos = [
+        PeriodosAcademicos,
+        NivelesEducativos,
+        Secciones,
+        Turnos,
+        GradosAcademicos,
+        GruposAcademicos,
+        Inscripciones,
+    ]
+    existentes = connection.introspection.table_names()
+    creadas = []
+    with connection.cursor() as cursor:
+        cursor.execute('PRAGMA foreign_keys = OFF')  # nosec B608
+    try:
+        with connection.schema_editor() as schema_editor:
+            for modelo in modelos:
+                if modelo._meta.db_table not in existentes:
+                    schema_editor.create_model(modelo)
+                    creadas.append(modelo)
+    finally:
+        with connection.cursor() as cursor:
+            cursor.execute('PRAGMA foreign_keys = ON')  # nosec B608
+
+    yield
+
+    with connection.cursor() as cursor:
+        cursor.execute('PRAGMA foreign_keys = OFF')  # nosec B608
+    try:
+        with connection.schema_editor() as schema_editor:
+            for modelo in reversed(creadas):
+                if modelo._meta.db_table in connection.introspection.table_names():
+                    schema_editor.delete_model(modelo)
+    finally:
+        with connection.cursor() as cursor:
+            cursor.execute('PRAGMA foreign_keys = ON')  # nosec B608
+
+
+@pytest.mark.django_db
+class TestBoletaCualitativaDocx:
+    """Pruebas de generación y descarga de Boleta Cualitativa en Word (.docx)."""
+
+    def test_descarga_boleta_docx_con_criterios_y_sugerencias(
+        self, api_client, admin_user, tablas_academicas_boleta
+    ):
+        nivel = NivelesEducativos.objects.create(nombre_nivel='Primaria')
+        turno = Turnos.objects.create(nombre_turno='Mañana')
+        grado = GradosAcademicos.objects.create(nombre_grado='Tercer Grado', id_nivel=nivel, orden=3)
+        seccion = Secciones.objects.create(nombre_seccion='B')
+        periodo_acad, _ = PeriodosAcademicos.objects.get_or_create(
+            codigo_periodo='2025-2026-BOL',
+            defaults={
+                'nombre_periodo': 'Año Escolar 2025-2026',
+                'fecha_inicio': date(2025, 9, 15),
+                'fecha_fin': date(2026, 7, 15),
+                'activo': True,
+            },
+        )
+        grupo = GruposAcademicos.objects.create(
+            grado=grado,
+            seccion=seccion,
+            turno=turno,
+            periodo=periodo_acad,
+            nivel=nivel,
+        )
+        alumno = Alumnos.objects.create(
+            primer_nombre='Sofía',
+            primer_apellido='Ramírez',
+            cedula_escolar='CE-BOL-101',
+            numero_documento_identidad='V-BOL-101',
+            fecha_nacimiento=date(2017, 3, 14),
+            genero='F',
+            fecha_inscripcion_inicial=date(2025, 9, 16),
+        )
+        Inscripciones.objects.create(
+            alumno=alumno,
+            grupo=grupo,
+            fecha_inscripcion=timezone.now(),
+            estado_inscripcion='Activa',
+        )
+        periodo = PeriodoCalificacion.objects.create(
+            numero_periodo=2,
+            fecha_limite=timezone.now() + timedelta(days=30),
+            activo_manual=True,
+        )
+        criterio = CriterioEvaluacion.objects.create(
+            grupo=grupo,
+            materia_nombre='Lengua',
+            descripcion_criterio='Lee con fluidez y comprende textos narrativos.',
+        )
+        CriterioPeriodo.objects.create(criterio=criterio, periodo=periodo)
+        EvaluacionLapsoCriterio.objects.create(
+            alumno=alumno,
+            criterio=criterio,
+            periodo=periodo,
+            indicador='PL',
+            sugerencias='Excelente progreso en lectura comprensiva.',
+        )
+
+        api_client.force_authenticate(user=admin_user)
+        for ruta in (
+            f'/api/academico/calificaciones/boleta-cualitativa-excel/{alumno.pk}/{periodo.pk}/',
+            f'/api/academico/calificaciones/boleta-cualitativa-docx/{alumno.pk}/{periodo.pk}/',
+        ):
+            response = api_client.get(ruta)
+            assert response.status_code == status.HTTP_200_OK  # nosec B101
+            assert 'wordprocessingml.document' in response['Content-Type']  # nosec B101
+            disposition = response.get('Content-Disposition', '')
+            assert f'Boleta_CE-BOL-101_Lapso2.docx' in disposition  # nosec B101
+
+            contenido = b''.join(response.streaming_content)
+            doc = docx.Document(io.BytesIO(contenido))
+            texto_completo = '\n'.join(
+                [p.text for p in doc.paragraphs]
+                + [
+                    cell.text
+                    for table in doc.tables
+                    for row in table.rows
+                    for cell in row.cells
+                ]
+            )
+            assert 'BOLETA INFORMATIVA DE EVALUACIÓN CUALITATIVA' in texto_completo  # nosec B101
+            assert 'Lee con fluidez y comprende textos narrativos.' in texto_completo  # nosec B101
+            assert 'Excelente progreso en lectura comprensiva.' in texto_completo  # nosec B101
+            assert 'PL - Plenamente Logrado' in texto_completo  # nosec B101
+
+    def test_descarga_boleta_docx_con_campos_legacy_nulos_no_falla(
+        self, api_client, admin_user, tablas_academicas_boleta
+    ):
+        """Sin inscripción, sin docente, sin representante y sin criterios evaluados -> HTTP 200."""
+        alumno = Alumnos.objects.create(
+            primer_nombre='Mateo',
+            primer_apellido='López',
+            cedula_escolar=None,
+            numero_documento_identidad='V-BOL-NULL-1',
+            fecha_nacimiento=date(2017, 8, 22),
+            genero='M',
+            fecha_inscripcion_inicial=date(2025, 9, 16),
+        )
+        periodo = PeriodoCalificacion.objects.create(
+            numero_periodo=1,
+            fecha_limite=timezone.now() + timedelta(days=30),
+            activo_manual=True,
+        )
+
+        api_client.force_authenticate(user=admin_user)
+        response = api_client.get(
+            f'/api/academico/calificaciones/boleta-cualitativa-docx/{alumno.pk}/{periodo.pk}/'
+        )
+        assert response.status_code == status.HTTP_200_OK  # nosec B101
+        assert 'wordprocessingml.document' in response['Content-Type']  # nosec B101
+        contenido = b''.join(response.streaming_content)
+        doc = docx.Document(io.BytesIO(contenido))
+        assert len(doc.tables) >= 2  # nosec B101
+
+    def test_generar_docx_boletas_lote_con_saltos_de_pagina(
+        self, tablas_legacy, tablas_academicas_boleta
+    ):
+        alumno1 = Alumnos.objects.create(
+            primer_nombre='Ana',
+            primer_apellido='Pérez',
+            cedula_escolar='CE-LOTE-1',
+            numero_documento_identidad='V-LOTE-1',
+            fecha_nacimiento=date(2017, 1, 10),
+            genero='F',
+            fecha_inscripcion_inicial=date(2025, 9, 16),
+        )
+        alumno2 = Alumnos.objects.create(
+            primer_nombre='Luis',
+            primer_apellido='Díaz',
+            cedula_escolar='CE-LOTE-2',
+            numero_documento_identidad='V-LOTE-2',
+            fecha_nacimiento=date(2017, 2, 10),
+            genero='M',
+            fecha_inscripcion_inicial=date(2025, 9, 16),
+        )
+        periodo = PeriodoCalificacion.objects.create(
+            numero_periodo=1,
+            fecha_limite=timezone.now() + timedelta(days=30),
+            activo_manual=True,
+        )
+
+        buf, filename = generar_docx_boletas_lote([
+            (alumno1, periodo, [], {'grado': '1er Grado', 'seccion': 'A'}, []),
+            (alumno2, periodo, [], {'grado': '1er Grado', 'seccion': 'A'}, []),
+        ])
+        assert filename == 'Boletas_Cualitativas_Lote.docx'  # nosec B101
+        doc = docx.Document(buf)
+        xml_texto = doc._element.xml
+        assert 'w:type="page"' in xml_texto  # nosec B101

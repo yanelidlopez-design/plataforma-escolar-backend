@@ -304,25 +304,24 @@ def test_exportar_boleta_excel_conserva_plantilla_y_datos(api_client, usuario_ad
     ))
 
     assert response.status_code == status.HTTP_200_OK  # nosec B101
-    assert response['Content-Type'] == 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'  # nosec B101
+    assert response['Content-Type'] == 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'  # nosec B101
     contenido = b''.join(response.streaming_content)  # nosec B101
-    hoja = load_workbook(BytesIO(contenido)).active
-    assert hoja['A12'].value.startswith('INFORME DESCRIPTIVO DE EDUCACIÓN PRIMARIA')  # nosec B101
-    assert 'Ana Estudiante' in hoja['A16'].value  # nosec B101
-    assert 'Lee y comprende textos breves' in hoja['A22'].value  # nosec B101
-    assert hoja['G22'].value == 'X'  # nosec B101
-    assert not any(
-        'Lee textos cortos con fluidez.' in str(celda.value)
-        or 'Criterios\n' in str(celda.value)
-        for fila in hoja.iter_rows()
-        for celda in fila
-    )  # nosec B101
-    merges_boleta = {str(rango) for rango in hoja.merged_cells.ranges}
-    assert 'A21:F25' not in merges_boleta  # nosec B101
-    assert 'G21:K25' not in merges_boleta  # nosec B101
-    assert hoja['A20'].value.startswith('P.A:')  # nosec B101
-    assert 'Continuar fortaleciendo la lectura.' in hoja['A40'].value  # nosec B101
-    assert len(hoja._images) == 1  # nosec B101
+    import docx as _docx
+    doc = _docx.Document(BytesIO(contenido))
+    texto = '\n'.join(
+        [p.text for p in doc.paragraphs]
+        + [
+            celda.text
+            for tabla in doc.tables
+            for fila in tabla.rows
+            for celda in fila.cells
+        ]
+    )
+    assert 'BOLETA INFORMATIVA DE EVALUACIÓN CUALITATIVA' in texto  # nosec B101
+    assert 'Estudiante Ana' in texto or 'Ana Estudiante' in texto  # nosec B101
+    assert 'Lee textos cortos con fluidez.' in texto  # nosec B101
+    assert 'Continuar fortaleciendo la lectura.' in texto  # nosec B101
+    assert 'PL - Plenamente Logrado' in texto  # nosec B101
 
 
 @pytest.mark.django_db

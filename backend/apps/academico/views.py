@@ -55,6 +55,7 @@ from .reports_boleta import (
     generar_excel_boleta_cualitativa,
     generar_pdf_boleta_cualitativa,
 )
+from .reports_docx import generar_docx_boleta_cualitativa
 from .services.inscripcion_service import generar_comprobante_inscripcion
 from .services.webhook_service import procesar_alumno_webhook, procesar_inscripcion_webhook
 from .services.asistencias_service import AsistenciasService
@@ -1956,7 +1957,7 @@ class DescargaInformeDescriptivoAPIView(APIView):
 
 
 def _obtener_contexto_boleta_cualitativa(alumno_id, periodo_id):
-    alumno = Alumnos.objects.select_related('id_profesor_encargado').get(pk=alumno_id)
+    alumno = Alumnos.objects.get(pk=alumno_id)
     periodo = PeriodoCalificacion.objects.get(pk=periodo_id)
     evaluaciones = list(
         EvaluacionLapsoCriterio.objects.filter(
@@ -1964,64 +1965,110 @@ def _obtener_contexto_boleta_cualitativa(alumno_id, periodo_id):
             periodo=periodo,
         ).select_related('criterio')
     )
-    aprendizajes_alcanzados = [
-        {
-            'texto': aprendizaje.texto,
-            'sugerencias': aprendizaje.sugerencias,
-            'indicador': aprendizaje.indicador,
-            'orden': aprendizaje.orden,
-            'criterio_id': aprendizaje.criterio_id,
-            'criterio_nombre': (
-                aprendizaje.criterio.descripcion_criterio
-                if aprendizaje.criterio else ''
-            ),
-        }
-        for aprendizaje in AprendizajeAlcanzado.objects.filter(
-            alumno=alumno,
-            periodo=periodo,
-        ).select_related('criterio').order_by('orden', 'id')
-    ]
+    aprendizajes_alcanzados = []
+    try:
+        for aprendizaje in (
+            AprendizajeAlcanzado.objects.filter(
+                alumno=alumno,
+                periodo=periodo,
+            ).select_related('criterio').order_by('orden', 'id')
+        ):
+            try:
+                criterio_nombre = (
+                    aprendizaje.criterio.descripcion_criterio
+                    if aprendizaje.criterio_id and aprendizaje.criterio else ''
+                )
+            except Exception:
+                criterio_nombre = ''
+            aprendizajes_alcanzados.append({
+                'texto': aprendizaje.texto,
+                'sugerencias': aprendizaje.sugerencias,
+                'indicador': aprendizaje.indicador,
+                'orden': aprendizaje.orden,
+                'criterio_id': aprendizaje.criterio_id,
+                'criterio_nombre': criterio_nombre,
+            })
+    except Exception:
+        logger.debug('No se pudieron cargar aprendizajes alcanzados', exc_info=True)
 
-    inscripcion = Inscripciones.objects.filter(
-        alumno=alumno,
-        estado_inscripcion='Activa',
-    ).select_related(
-        'grupo__grado',
-        'grupo__seccion',
-        'grupo__periodo',
-        'grupo__profesor_director',
-    ).first()
+    inscripcion = None
+    try:
+        inscripcion = Inscripciones.objects.filter(
+            alumno=alumno,
+            estado_inscripcion='Activa',
+        ).select_related(
+            'grupo__grado',
+            'grupo__seccion',
+            'grupo__periodo',
+            'grupo__profesor_director',
+        ).first()
+    except Exception:
+        logger.debug('No se pudo cargar inscripción activa', exc_info=True)
 
     datos_grupo = {}
-    if inscripcion and inscripcion.grupo:
-        grupo = inscripcion.grupo
-        docente = grupo.profesor_director or alumno.id_profesor_encargado
-        representante = alumno.representantes_vinculados.filter(
-            es_principal=True,
-        ).select_related('representante').first()
-        nombre_representante = ''
-        if representante and representante.representante:
-            persona = representante.representante
-            nombre_representante = ' '.join(filter(None, [
-                persona.primer_nombre,
-                persona.segundo_nombre,
-                persona.primer_apellido,
-                persona.segundo_apellido,
+    if inscripcion and getattr(inscripcion, 'grupo_id', None):
+        try:
+            grupo = inscripcion.grupo
+        except Exception:
+            grupo = None
+        if grupo:
+            docente = None
+            try:
+                docente = grupo.profesor_director
+            except Exception:
+                docente = None
+            if docente is None:
+                try:
+                    docente = alumno.id_profesor_encargado
+                except Exception:
+                    docente = None
+
+            nombre_representante = ''
+            try:
+                representante = alumno.representantes_vinculados.filter(
+                    es_principal=True,
+                ).select_related('representante').first()
+                if representante and representante.representante:
+                    persona = representante.representante
+                    nombre_representante = ' '.join(filter(None, [
+                        persona.primer_nombre,
+                        persona.segundo_nombre,
+                        persona.primer_apellido,
+                        persona.segundo_apellido,
+                    ])).strip()
+            except Exception:
+                nombre_representante = ''
+
+            nombre_docente = ' '.join(filter(None, [
+                getattr(docente, 'primer_nombre', None),
+                getattr(docente, 'segundo_nombre', None),
+                getattr(docente, 'primer_apellido', None),
+                getattr(docente, 'segundo_apellido', None),
             ])).strip()
-        nombre_docente = ' '.join(filter(None, [
-            getattr(docente, 'primer_nombre', None),
-            getattr(docente, 'segundo_nombre', None),
-            getattr(docente, 'primer_apellido', None),
-            getattr(docente, 'segundo_apellido', None),
-        ])).strip()
-        datos_grupo = {
-            'grado': grupo.grado.nombre_grado,
-            'seccion': grupo.seccion.nombre_seccion,
-            'docente': nombre_docente,
-            'proyecto_aprendizaje': getattr(grupo, 'observaciones', ''),
-            'periodo_escolar': grupo.periodo.nombre_periodo if grupo.periodo else '',
-            'representante': nombre_representante,
-        }
+            grado_nombre = ''
+            seccion_nombre = ''
+            periodo_nombre = ''
+            try:
+                grado_nombre = grupo.grado.nombre_grado if grupo.grado else ''
+            except Exception:
+                grado_nombre = ''
+            try:
+                seccion_nombre = grupo.seccion.nombre_seccion if grupo.seccion else ''
+            except Exception:
+                seccion_nombre = ''
+            try:
+                periodo_nombre = grupo.periodo.nombre_periodo if grupo.periodo else ''
+            except Exception:
+                periodo_nombre = ''
+
+            datos_grupo = {
+                'grado': grado_nombre,
+                'seccion': seccion_nombre,
+                'docente': nombre_docente,
+                'proyecto_aprendizaje': getattr(grupo, 'observaciones', '') or '',
+                'periodo_escolar': periodo_nombre,
+                'representante': nombre_representante,
+            }
 
     return alumno, periodo, evaluaciones, datos_grupo, aprendizajes_alcanzados
 
@@ -2094,7 +2141,7 @@ class DescargaBoletaCualitativaAPIView(APIView):
 
 
 class DescargaBoletaCualitativaExcelAPIView(APIView):
-    """Descarga la boleta cualitativa individual en la plantilla Excel."""
+    """Descarga la boleta cualitativa individual en formato Word editable (.docx)."""
 
     permission_classes = [permissions.IsAuthenticated]
 
@@ -2115,18 +2162,19 @@ class DescargaBoletaCualitativaExcelAPIView(APIView):
                 datos_grupo,
                 aprendizajes_alcanzados,
             ) = _obtener_contexto_boleta_cualitativa(id_alumno, id_periodo)
-            excel_buffer = generar_excel_boleta_cualitativa(
+            docx_buffer = generar_docx_boleta_cualitativa(
                 alumno=alumno,
                 periodo=periodo,
                 evaluaciones=evaluaciones,
                 datos_grupo=datos_grupo,
                 aprendizajes_alcanzados=aprendizajes_alcanzados,
             )
-            cedula = alumno.cedula_escolar or alumno.numero_documento_identidad or ''
-            nombre_archivo = (
-                f"Boleta_Cualitativa_{alumno.primer_nombre}_"
-                f"{alumno.primer_apellido}_{cedula.replace('/', '_')}.xlsx"
-            )
+            cedula = str(
+                alumno.cedula_escolar
+                or alumno.numero_documento_identidad
+                or alumno.pk
+            ).replace('/', '_').replace(' ', '_')
+            nombre_archivo = f"Boleta_{cedula}_Lapso{periodo.numero_periodo}.docx"
         except Alumnos.DoesNotExist:
             return Response(
                 {'success': False, 'error': 'Alumno no encontrado.'},
@@ -2138,15 +2186,15 @@ class DescargaBoletaCualitativaExcelAPIView(APIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
         except Exception as exc:
-            logger.error('Error generando boleta cualitativa Excel: %s', exc, exc_info=True)
+            logger.error('Error generando boleta cualitativa Word (.docx): %s', exc, exc_info=True)
             return Response(
-                {'success': False, 'error': 'Error generando la boleta cualitativa Excel.'},
+                {'success': False, 'error': 'Error generando la boleta cualitativa en Word.'},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
         response = FileResponse(
-            excel_buffer,
-            content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            docx_buffer,
+            content_type='application/vnd.openxmlformats-officedocument.wordprocessingml.document',
         )
         response['Content-Disposition'] = f'attachment; filename="{nombre_archivo}"'
         return response

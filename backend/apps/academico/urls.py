@@ -51,6 +51,7 @@ urlpatterns = [
     path('calificaciones/informe-lapso-pdf/<int:alumno_id>/<int:periodo_id>/', DescargaInformeDescriptivoAPIView.as_view(), name='descarga_informe_descriptivo'),
     path('calificaciones/boleta-cualitativa-pdf/<int:alumno_id>/<int:periodo_id>/', DescargaBoletaCualitativaAPIView.as_view(), name='descarga_boleta_cualitativa'),
     path('calificaciones/boleta-cualitativa-excel/<int:alumno_id>/<int:periodo_id>/', DescargaBoletaCualitativaExcelAPIView.as_view(), name='descarga_boleta_cualitativa_excel'),
+    path('calificaciones/boleta-cualitativa-docx/<int:alumno_id>/<int:periodo_id>/', DescargaBoletaCualitativaExcelAPIView.as_view(), name='descarga_boleta_cualitativa_docx'),
     path('calificaciones/prosecucion-final/', RegistrarConstanciaProsecucionAPIView.as_view(), name='registrar_constancia_prosecucion_final'),
     path('calificaciones/prosecucion-final-xlsx/<int:alumno_id>/', DescargaConstanciaProsecucionAPIView.as_view(), name='descarga_constancia_prosecucion_xlsx'),
     path('prosecucion/configuracion/', ConfiguracionInstitucionalAPIView.as_view(), name='configuracion_institucional'),
