@@ -15,6 +15,20 @@ const axiosInstance = axios.create({
 
 let refreshRequest = null;
 
+const PUBLIC_ROUTE_PREFIXES = [
+  '/login',
+  '/recuperar-contrasena',
+  '/inscripcion-externa',
+  '/asistencia-publica',
+  '/asistencia',
+  '/registro-personal',
+  '/calificaciones-publica',
+  '/externo',
+];
+
+const isPublicRoute = () =>
+  PUBLIC_ROUTE_PREFIXES.some((p) => window.location.pathname.startsWith(p));
+
 // Interceptor para inyectar el token JWT en cada petición
 axiosInstance.interceptors.request.use(
   (config) => {
@@ -75,9 +89,7 @@ axiosInstance.interceptors.response.use(
         } catch (refreshError) {
           localStorage.removeItem('access_token');
           localStorage.removeItem('refresh_token');
-          const isPublic = ['/login', '/recuperar-contrasena', '/inscripcion-externa', '/asistencia-publica', '/externo']
-            .some(p => window.location.pathname.startsWith(p));
-          if (!isPublic) {
+          if (!isPublicRoute()) {
             window.location.href = '/login';
           }
           return Promise.reject(refreshError);
@@ -86,9 +98,7 @@ axiosInstance.interceptors.response.use(
 
       localStorage.removeItem('access_token');
       localStorage.removeItem('refresh_token');
-      const isPublic = ['/login', '/recuperar-contrasena', '/inscripcion-externa', '/asistencia-publica', '/externo']
-        .some(p => window.location.pathname.startsWith(p));
-      if (!isPublic) {
+      if (!isPublicRoute()) {
         window.location.href = '/login';
       }
     }

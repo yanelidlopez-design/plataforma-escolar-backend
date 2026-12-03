@@ -45,6 +45,8 @@ from .serializers import (
     RegistroPublicoPersonalSerializer,
     RegistroPublicoPersonalTokenSerializer,
     RegistroPersonalCreateSerializer,
+    CalificacionPublicaEnlaceSerializer,
+    CalificacionGuardarInputSerializer,
 )
 
 # Permisos globales para los conjuntos de vistas de control del plantel

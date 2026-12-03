@@ -1,8 +1,8 @@
 import { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import {
-  Clock, CheckCircle, AlertCircle, Users, Save, RotateCcw, School,
-  ArrowLeft, Mail, Phone, User, FileText,
+  Clock, Check, CheckCircle, AlertCircle, Users, Save, RotateCcw, School,
+  ArrowLeft, Mail, Phone, User, FileText, CreditCard,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import UrlCerradaView from '../components/urlsExternas/UrlCerradaView';
@@ -46,7 +46,9 @@ export default function RegistroPersonalPublico() {
   const [guardadoExitoso, setGuardadoExitoso] = useState(false);
   const [registroResultado, setRegistroResultado] = useState(null);
 
-  const categoriasValidas = enlaceConfig?.categorias_validas || [];
+  const categoriasValidas = Array.isArray(enlaceConfig?.categorias_validas)
+    ? enlaceConfig.categorias_validas
+    : [];
 
   useEffect(() => {
     let mounted = true;
@@ -276,7 +278,7 @@ export default function RegistroPersonalPublico() {
               </div>
               <div className="space-y-2">
                 <label className="text-xs font-medium text-slate-700 flex items-center gap-1">
-                  <Id className="w-3 h-3 text-indigo-600 shrink-0" />
+                  <CreditCard className="w-3 h-3 text-indigo-600 shrink-0" />
                   Número de Cédula
                 </label>
                 <input

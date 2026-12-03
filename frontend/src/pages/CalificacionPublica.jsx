@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import {
-  Clock, CheckCircle, AlertCircle, Users, Save, RotateCcw, School,
+  Clock, Check, CheckCircle, AlertCircle, Users, Save, RotateCcw, School,
   ArrowLeft, FileText, ChevronRight, Search,
 } from 'lucide-react';
 import { toast } from 'react-toastify';

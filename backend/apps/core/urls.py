@@ -55,9 +55,9 @@ urlpatterns = [
     path('registro-publico-personal/publico/<str:token>/', registro_publico_personal_token, name='registro-publico-personal-token'),
     path('registro-publico-personal/publico/', registro_publico_personal_token, name='registro-publico-personal-token-query'),
     path('registro-publico-personal/registrar/', registro_publico_personal_registrar, name='registro-publico-personal-registrar'),
+    path('calificacion-publica/publico/estudiantes/', calificacion_publica_estudiantes, name='calificacion-publica-estudiantes'),
     path('calificacion-publica/publico/<str:token>/', calificacion_publica_token, name='calificacion-publica-token'),
     path('calificacion-publica/publico/', calificacion_publica_token, name='calificacion-publica-token-query'),
-    path('calificacion-publica/publico/estudiantes/', calificacion_publica_estudiantes, name='calificacion-publica-estudiantes'),
     path('calificacion-publica/guardar/', calificacion_publica_guardar, name='calificacion-publica-guardar'),
     path('', include(router.urls)),
 ]
