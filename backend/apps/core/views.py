@@ -364,7 +364,7 @@ class ConfiguracionAsistenciaPublicaViewSet(viewsets.ModelViewSet):
     """
     queryset = ConfiguracionAsistenciaPublica.objects.all()
     serializer_class = ConfiguracionAsistenciaPublicaSerializer
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [EsAdministrador]
 
     def _asegurar_enlace_hoy(self):
         """Verifica si ya existe un enlace activo para hoy. Si no, lo crea automáticamente."""
@@ -445,7 +445,7 @@ class ConfiguracionAsistenciaPublicaViewSet(viewsets.ModelViewSet):
 def asistencia_publica_token(request, token=None):
     """Endpoint público para verificar un token de asistencia pública.
     - Busca la ConfiguracionAsistenciaPublica con ese token_acceso.
-    - Si no existe o está inactiva, responde 404.
+    - Si no existe, está inactiva o fuera de vigencia, responde 404.
     - Retorna los datos básicos del enlace (fecha_dia, activo, token_acceso).
     """
     tok = token or request.query_params.get('token')
@@ -457,8 +457,11 @@ def asistencia_publica_token(request, token=None):
     except ConfiguracionAsistenciaPublica.DoesNotExist:
         return Response({'detail': 'Enlace de asistencia no encontrado.'}, status=status.HTTP_404_NOT_FOUND)
 
-    if not config.activo:
-        return Response({'detail': 'El formulario de asistencia se encuentra cerrado temporalmente.'}, status=status.HTTP_404_NOT_FOUND)
+    if not config.esta_vigente():
+        return Response(
+            {'detail': 'El formulario de asistencia se encuentra cerrado o fuera de vigencia.'},
+            status=status.HTTP_404_NOT_FOUND,
+        )
 
     nombre_institucion = 'Plataforma Escolar'
     try:
@@ -482,10 +485,9 @@ def asistencia_publica_token(request, token=None):
 
 @swagger_auto_schema(method='get', tags=['Asistencia Pública'])
 @api_view(['GET'])
-@authentication_classes([])
-@permission_classes([permissions.AllowAny])
+@permission_classes([permissions.IsAuthenticated, EsAdministrador])
 def asistencia_publica_link(request):
-    """Endpoint público que devuelve el enlace activo del día.
+    """Endpoint administrativo que devuelve el enlace activo del día.
     - Busca la configuración de hoy marcada como `activo=True`.
     - Si no hay ninguna, responde 404.
     - Retorna la URL completa (frontend + token) y el token.
@@ -506,6 +508,7 @@ def asistencia_publica_link(request):
 
 @swagger_auto_schema(method='get', tags=['Asistencia Pública'])
 @api_view(['GET'])
+@authentication_classes([])
 @permission_classes([permissions.AllowAny])
 def asistencia_publica_redirect(request, token):
     """Redirige al frontend a la página de toma de asistencia pública."""

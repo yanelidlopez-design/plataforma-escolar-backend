@@ -115,7 +115,7 @@ def api_client():
 
 
 @pytest.fixture
-def usuario_admin():
+def usuario_admin(tablas_legacy):
     """Usuario de prueba para autenticación en el switch administrativo."""
     usuario, _ = Usuarios.objects.get_or_create(
         nombre_usuario='admin_test',
@@ -123,6 +123,20 @@ def usuario_admin():
             'clave_hash': 'pbkdf2_sha256$260000$test$testhash',
             'email': 'admin@test.com',
             'rol': 'admin',
+            'activo': True,
+        },
+    )
+    return usuario
+
+
+@pytest.fixture
+def usuario_profesor(tablas_legacy):
+    usuario, _ = Usuarios.objects.get_or_create(
+        nombre_usuario='profesor_sin_admin',
+        defaults={
+            'clave_hash': 'pbkdf2_sha256$260000$test$testhash',
+            'email': 'profesor@test.com',
+            'rol': 'profesor',
             'activo': True,
         },
     )
@@ -331,6 +345,30 @@ def test_listar_periodos_exitoso(api_client, usuario_admin, periodo_activo, tabl
     assert any(item['id'] == periodo_activo.pk for item in response.data)  # nosec B101
     assert any(item['token_acceso'] == periodo_activo.token_acceso for item in response.data)  # nosec B101
     assert any(item['activo_manual'] is True for item in response.data)  # nosec B101
+
+
+@pytest.mark.django_db
+def test_profesor_no_puede_administrar_configuracion(api_client, usuario_profesor, tablas_legacy):
+    api_client.force_authenticate(user=usuario_profesor)
+    endpoints = [
+        ('get', '/api/academico/periodos/'),
+        ('patch', '/api/academico/periodos/1/alternar-estado/', {'activo_manual': True}),
+        ('get', '/api/academico/periodos-calificacion/'),
+        ('get', '/api/academico/prosecucion/configuracion/'),
+        ('get', '/api/core/asistencia-publica/'),
+        ('get', '/api/personal/personal/'),
+        ('get', '/api/personal/representantes/'),
+        ('get', '/api/personal/alumno-representante/'),
+    ]
+
+    for endpoint in endpoints:
+        method, url, *payload = endpoint
+        if method == 'patch':
+            response = api_client.patch(url, payload[0], format='json')
+        else:
+            response = api_client.get(url)
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN, f'{method.upper()} {url}'  # nosec B101
 
 
 @pytest.mark.django_db

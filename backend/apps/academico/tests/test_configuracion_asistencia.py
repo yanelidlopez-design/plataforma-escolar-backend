@@ -1,4 +1,5 @@
 import datetime
+from types import SimpleNamespace
 from unittest.mock import patch
 from django.core.exceptions import ValidationError
 from django.utils import timezone
@@ -64,6 +65,13 @@ class AsistenciaPublicaLinkViewTest(TestCase):
                 fecha_dia=today,
                 activo=True,
             )
+            self.client.force_authenticate(
+                user=SimpleNamespace(
+                    username='admin',
+                    is_authenticated=True,
+                    is_superuser=True,
+                )
+            )
             response = self.client.get('/api/core/asistencia/link/')
             self.assertEqual(response.status_code, 200)
             data = response.json()
@@ -73,6 +81,17 @@ class AsistenciaPublicaLinkViewTest(TestCase):
             self.assertEqual(data['fecha_dia'], str(today))
 
     def test_link_returns_404_when_no_active(self):
+        self.client.force_authenticate(
+            user=SimpleNamespace(
+                username='admin',
+                is_authenticated=True,
+                is_superuser=True,
+            )
+        )
         response = self.client.get('/api/core/asistencia/link/')
         self.assertEqual(response.status_code, 404)
         self.assertIn('No hay enlace activo para hoy', response.json().get('detail', ''))
+
+    def test_link_does_not_disclose_token_without_administrator(self):
+        response = self.client.get('/api/core/asistencia/link/')
+        self.assertIn(response.status_code, (401, 403))

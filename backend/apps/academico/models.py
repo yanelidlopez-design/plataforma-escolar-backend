@@ -632,6 +632,15 @@ class ConfiguracionAsistenciaPublica(models.Model):
         self.full_clean()
         super().save(*args, **kwargs)
 
+    def esta_vigente(self, ahora=None):
+        ahora = ahora or timezone.now()
+        return bool(
+            self.activo
+            and self.fecha_vigencia_inicio
+            and self.fecha_vigencia_fin
+            and self.fecha_vigencia_inicio <= ahora < self.fecha_vigencia_fin
+        )
+
     def __str__(self):
         return f'Asistencia Pública - {self.fecha_dia} - {"Activa" if self.activo else "Inactiva"}'
 

@@ -23,6 +23,7 @@ from apps.academico.permissions import EsAdministrador
 class PersonalViewSet(viewsets.ModelViewSet):
     queryset = Profesores.objects.select_related('id_usuario').prefetch_related('hijos')
     serializer_class = ProfesoresSerializer
+    permission_classes = [EsAdministrador]
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
     search_fields = ['cedula', 'primer_nombre', 'segundo_nombre', 'primer_apellido', 'segundo_apellido', 'cargo']
 
@@ -159,7 +160,7 @@ class PersonalViewSet(viewsets.ModelViewSet):
     responses={200: openapi.Response('Archivo CSV')}
 )
 @api_view(['GET'])
-@permission_classes([permissions.AllowAny])
+@permission_classes([permissions.IsAuthenticated, EsAdministrador])
 def exportar_alumnos_representantes_csv(request):
     response = HttpResponse(content_type='text/csv; charset=utf-8')
     response['Content-Disposition'] = 'attachment; filename="alumnos_y_representantes.csv"'
@@ -187,7 +188,7 @@ def exportar_alumnos_representantes_csv(request):
     responses={200: openapi.Response('Archivo Excel')}
 )
 @api_view(['GET'])
-@permission_classes([permissions.AllowAny])
+@permission_classes([permissions.IsAuthenticated, EsAdministrador])
 def exportar_alumnos_representantes_excel(request):
     buffer = generar_excel_alumnos_representantes(
         AlumnoRepresentante.objects.select_related('alumno', 'representante')
@@ -207,7 +208,7 @@ def exportar_alumnos_representantes_excel(request):
     responses={200: openapi.Response('Archivo PDF')}
 )
 @api_view(['GET'])
-@permission_classes([permissions.AllowAny])
+@permission_classes([permissions.IsAuthenticated, EsAdministrador])
 def exportar_alumnos_representantes_pdf(request):
     buffer = generar_pdf_alumnos_representantes(
         AlumnoRepresentante.objects.select_related('alumno', 'representante')
@@ -224,6 +225,7 @@ def exportar_alumnos_representantes_pdf(request):
 class RepresentantesLegales(viewsets.ModelViewSet):
     queryset = RepresentantesLegales.objects.select_related('id_direccion_residencia').all()
     serializer_class = RepresentantesLegalesSerializer
+    permission_classes = [EsAdministrador]
     search_fields = ['cedula', 'primer_nombre', 'segundo_nombre', 'primer_apellido', 'segundo_apellido']
 
 
@@ -231,4 +233,5 @@ class RepresentantesLegales(viewsets.ModelViewSet):
 class AlumnoRepresentanteViewSet(viewsets.ModelViewSet):
     queryset = AlumnoRepresentante.objects.all()
     serializer_class = AlumnoRepresentanteSerializer
+    permission_classes = [EsAdministrador]
     filterset_fields = ['id_alumno', 'id_representante', 'es_principal']

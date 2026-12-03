@@ -2,6 +2,7 @@ from django.utils.translation import gettext_lazy as _
 from rest_framework_simplejwt.authentication import JWTAuthentication
 from rest_framework_simplejwt.exceptions import AuthenticationFailed
 from rest_framework.authentication import BaseAuthentication
+from django.utils import timezone
 
 from .models import Usuarios
 from apps.academico.models import PeriodoCalificacion, ConfiguracionAsistenciaPublica
@@ -133,7 +134,8 @@ class URLTokenAsistenciaAuthentication(BaseAuthentication):
       1. Query param ?token=...
       2. Cabecera Authorization: Bearer <token>
 
-    Valida el token contra ConfiguracionAsistenciaPublica.token_acceso.
+    Valida el token contra ConfiguracionAsistenciaPublica.token_acceso y su
+    período de vigencia diario.
     """
 
     def authenticate(self, request):
@@ -159,6 +161,12 @@ class URLTokenAsistenciaAuthentication(BaseAuthentication):
             raise AuthenticationFailed(
                 _('Token de acceso inválido o inactivo.'),
                 code='invalid_token',
+            )
+
+        if not config.esta_vigente(timezone.now()):
+            raise AuthenticationFailed(
+                _('El enlace de asistencia está fuera de su período de vigencia.'),
+                code='expired_token',
             )
 
         # Usuario simulado autenticado por token público de asistencia

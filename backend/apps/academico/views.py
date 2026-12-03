@@ -10,7 +10,7 @@ from django.shortcuts import render
 from django.conf import settings
 from django.utils import timezone
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError
+from django.db import IntegrityError, transaction
 from django.db.models import ProtectedError, Prefetch
 import logging
 import secrets
@@ -270,7 +270,12 @@ class AlumnosViewSet(viewsets.ModelViewSet):
         responses={200: openapi.Response('Archivo Excel'), 400: openapi.Response('Solicitud inválida')}
     )
 
-    @action(detail=False, methods=['get'], url_path='exportar-alumnos-excel')
+    @action(
+        detail=False,
+        methods=['get'],
+        url_path='exportar-alumnos-excel',
+        permission_classes=[permissions.IsAuthenticated, EsAdministrador],
+    )
     def exportar_alumnos_excel(self, request):
         """Descargar directamente el Excel completo, aplicando los filtros."""
         qs = self.filter_queryset(self.get_queryset())
@@ -294,7 +299,12 @@ class AlumnosViewSet(viewsets.ModelViewSet):
         ],
         responses={200: openapi.Response('Archivo PDF'), 400: openapi.Response('Solicitud inválida')}
     )
-    @action(detail=False, methods=['get'], url_path='exportar-alumnos-pdf')
+    @action(
+        detail=False,
+        methods=['get'],
+        url_path='exportar-alumnos-pdf',
+        permission_classes=[permissions.IsAuthenticated, EsAdministrador],
+    )
     def exportar_alumnos_pdf(self, request):
         """Descargar directamente el PDF de datos principales."""
         qs = self.filter_queryset(self.get_queryset())
@@ -312,7 +322,12 @@ class AlumnosViewSet(viewsets.ModelViewSet):
             estado=request.query_params.get('estado'),
         )
 
-    @action(detail=False, methods=['get'], url_path='exportar-alumnos-csv')
+    @action(
+        detail=False,
+        methods=['get'],
+        url_path='exportar-alumnos-csv',
+        permission_classes=[permissions.IsAuthenticated, EsAdministrador],
+    )
     def exportar_alumnos_csv(self, request):
         """Exportar a CSV los alumnos filtrados por grado/seccion/estado (get_queryset)."""
         qs = self.filter_queryset(self.get_queryset())
@@ -464,7 +479,12 @@ class InscripcionesViewSet(viewsets.ModelViewSet):
 
 
 
-    @action(detail=False, methods=['get'], url_path='exportar-inscripciones-excel')
+    @action(
+        detail=False,
+        methods=['get'],
+        url_path='exportar-inscripciones-excel',
+        permission_classes=[permissions.IsAuthenticated, EsAdministrador],
+    )
     def exportar_inscripciones_excel(self, request):
         """Encolar exportación asíncrona a Excel de inscripciones (responde 202)."""
         qs = self.get_queryset()
@@ -480,7 +500,12 @@ class InscripcionesViewSet(viewsets.ModelViewSet):
             status=status.HTTP_202_ACCEPTED
         )
 
-    @action(detail=False, methods=['get'], url_path='exportar-inscripciones-pdf')
+    @action(
+        detail=False,
+        methods=['get'],
+        url_path='exportar-inscripciones-pdf',
+        permission_classes=[permissions.IsAuthenticated, EsAdministrador],
+    )
     def exportar_inscripciones_pdf(self, request):
         """Encolar exportación asíncrona a PDF de inscripciones (responde 202)."""
         qs = self.get_queryset()
@@ -496,7 +521,12 @@ class InscripcionesViewSet(viewsets.ModelViewSet):
             status=status.HTTP_202_ACCEPTED
         )
 
-    @action(detail=False, methods=['get'], url_path='exportar-inscripciones-csv')
+    @action(
+        detail=False,
+        methods=['get'],
+        url_path='exportar-inscripciones-csv',
+        permission_classes=[permissions.IsAuthenticated, EsAdministrador],
+    )
     def exportar_inscripciones_csv(self, request):
         """Exportar a CSV las inscripciones filtradas (grado/seccion/estado/search)."""
         qs = self.get_queryset()
@@ -995,7 +1025,7 @@ class AsistenciasViewSet(viewsets.ModelViewSet):
     responses={200: openapi.Response('Archivo CSV')}
 )
 @api_view(['GET'])
-@permission_classes([permissions.AllowAny])
+@permission_classes([permissions.IsAuthenticated, EsAdministrador])
 def exportar_asistencias_csv(request):
     queryset = AsistenciasService.obtener_queryset_filtrado(
         grupo_id=request.query_params.get('grupo_id'),
@@ -1016,7 +1046,7 @@ def exportar_asistencias_csv(request):
     responses={200: openapi.Response('Archivo Excel')}
 )
 @api_view(['GET'])
-@permission_classes([permissions.AllowAny])
+@permission_classes([permissions.IsAuthenticated, EsAdministrador])
 def exportar_asistencias_excel(request):
     queryset = AsistenciasService.obtener_queryset_filtrado(
         grupo_id=request.query_params.get('grupo_id'),
@@ -1037,7 +1067,7 @@ def exportar_asistencias_excel(request):
     responses={200: openapi.Response('Archivo PDF')}
 )
 @api_view(['GET'])
-@permission_classes([permissions.AllowAny])
+@permission_classes([permissions.IsAuthenticated, EsAdministrador])
 def exportar_asistencias_pdf(request):
     fecha_inicio = request.query_params.get('fecha_inicio')
     fecha_fin = request.query_params.get('fecha_fin')
@@ -1061,7 +1091,7 @@ def exportar_asistencias_pdf(request):
     responses={200: openapi.Response('Resumen estadístico mensual PDF')},
 )
 @api_view(['GET'])
-@permission_classes([permissions.IsAuthenticated])
+@permission_classes([permissions.IsAuthenticated, EsAdministrador])
 def exportar_estadistica_mensual_pdf(request):
     try:
         grupo_id = int(request.query_params.get('grupo_id'))
@@ -1086,7 +1116,7 @@ def exportar_estadistica_mensual_pdf(request):
     responses={200: openapi.Response('Archivo PDF'), 404: openapi.Response('Inscripción no encontrada')}
 )
 @api_view(['GET'])
-@permission_classes([permissions.AllowAny])
+@permission_classes([permissions.IsAuthenticated, EsAdministrador])
 def generar_comprobante_inscripcion_pdf(request, inscripcion_id):
     """
     Genera el comprobante de inscripción en PDF de un alumno.
@@ -1235,7 +1265,7 @@ def webhook_google_forms(request):
 # ENDPOINTS DE CONSULTA/DESCARGA DE REPORTES ASÍNCRONOS (Misión 10)
 
 @api_view(['GET'])
-@permission_classes([EsProfesorOAdmin])
+@permission_classes([permissions.IsAuthenticated, EsAdministrador])
 def estado_exportacion(request, reporte_id):
     """Estado de un reporte encolado: 'Procesando' | 'Completado' | 'Error'."""
     reporte = leer_estado_reporte(reporte_id)
@@ -1245,7 +1275,7 @@ def estado_exportacion(request, reporte_id):
 
 
 @api_view(['GET'])
-@permission_classes([EsProfesorOAdmin])
+@permission_classes([permissions.IsAuthenticated, EsAdministrador])
 def descargar_exportacion(request, reporte_id):
     """Descarga el archivo generado (solo si el reporte está 'Completado')."""
     reporte = leer_estado_reporte(reporte_id)
@@ -1472,9 +1502,9 @@ class AlternarUrlInscripcionAPIView(APIView):
     """
     Endpoint para alternar el estado del switch de inscripción (activo_manual).
 
-    Requiere autenticación JWT (IsAuthenticated) de un administrador legítimo.
+    Requiere rol administrador.
     """
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [EsAdministrador]
 
     def patch(self, request, pk, *args, **kwargs):
         try:
@@ -1523,9 +1553,9 @@ class PeriodoInscripcionListCreateAPIView(ListCreateAPIView):
       token_acceso se autogenera en el modelo).
 
     Devuelve pk, nombre, fechas, estado del switch (activo_manual) y
-    token_acceso. Requiere autenticación JWT (IsAuthenticated).
+    token_acceso. Requiere rol administrador.
     """
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [EsAdministrador]
     serializer_class = PeriodoInscripcionSerializer
     queryset = PeriodoInscripcion.objects.all()
 
@@ -1534,10 +1564,11 @@ class PeriodoInscripcionListCreateAPIView(ListCreateAPIView):
         operation_summary='Listar periodos de inscripción',
         operation_description='Retorna todos los periodos de inscripción con su pk, '
                               'nombre, calendario, activo_manual y token_acceso. '
-                              'Requiere autenticación JWT.',
+                              'Requiere rol administrador.',
         responses={
             200: PeriodoInscripcionSerializer(many=True),
             401: openapi.Response('No autenticado'),
+            403: openapi.Response('Se requiere rol administrador'),
         },
     )
     def get(self, request, *args, **kwargs):
@@ -1548,12 +1579,13 @@ class PeriodoInscripcionListCreateAPIView(ListCreateAPIView):
         operation_summary='Crear periodo de inscripción',
         operation_description='Crea un periodo nuevo con nombre y calendario. '
                               'El token_acceso de la URL pública se autogenera. '
-                              'Requiere autenticación JWT.',
+                              'Requiere rol administrador.',
         request_body=PeriodoInscripcionSerializer,
         responses={
             201: PeriodoInscripcionSerializer,
             400: openapi.Response('Error de validación'),
             401: openapi.Response('No autenticado'),
+            403: openapi.Response('Se requiere rol administrador'),
         },
     )
     def post(self, request, *args, **kwargs):
@@ -1604,9 +1636,9 @@ class PeriodoInscripcionDetailAPIView(RetrieveUpdateDestroyAPIView):
       fecha_inicio, fecha_fin) desde el formulario del frontend.
     - DELETE /api/academico/periodos/<id>/          → elimina el periodo.
 
-    Requiere autenticación JWT (IsAuthenticated).
+    Requiere rol administrador.
     """
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [EsAdministrador]
     serializer_class = PeriodoInscripcionSerializer
     queryset = PeriodoInscripcion.objects.all()
 
@@ -1614,10 +1646,11 @@ class PeriodoInscripcionDetailAPIView(RetrieveUpdateDestroyAPIView):
         tags=['Periodos de Inscripción'],
         operation_summary='Detalle de un periodo de inscripción',
         operation_description='Retorna el periodo con su pk, nombre, calendario, '
-                              'activo_manual y token_acceso. Requiere autenticación JWT.',
+                              'activo_manual y token_acceso. Requiere rol administrador.',
         responses={
             200: PeriodoInscripcionSerializer,
             401: openapi.Response('No autenticado'),
+            403: openapi.Response('Se requiere rol administrador'),
             404: openapi.Response('Periodo no encontrado'),
         },
     )
@@ -1629,12 +1662,13 @@ class PeriodoInscripcionDetailAPIView(RetrieveUpdateDestroyAPIView):
         operation_summary='Editar periodo de inscripción',
         operation_description='Actualización parcial (PATCH) del nombre y las fechas '
                               'del periodo. Valida que fecha_fin > fecha_inicio. '
-                              'Requiere autenticación JWT.',
+                              'Requiere rol administrador.',
         request_body=PeriodoInscripcionSerializer,
         responses={
             200: PeriodoInscripcionSerializer,
             400: openapi.Response('Error de validación'),
             401: openapi.Response('No autenticado'),
+            403: openapi.Response('Se requiere rol administrador'),
             404: openapi.Response('Periodo no encontrado'),
         },
     )
@@ -1646,10 +1680,11 @@ class PeriodoInscripcionDetailAPIView(RetrieveUpdateDestroyAPIView):
         operation_summary='Eliminar periodo de inscripción',
         operation_description='Elimina permanentemente un periodo de inscripción. '
                               'Si el periodo estaba activo, el enlace público deja '
-                              'de funcionar. Requiere autenticación JWT.',
+                              'de funcionar. Requiere rol administrador.',
         responses={
             204: openapi.Response('Periodo eliminado'),
             401: openapi.Response('No autenticado'),
+            403: openapi.Response('Se requiere rol administrador'),
             404: openapi.Response('Periodo no encontrado'),
         },
     )
@@ -1878,8 +1913,7 @@ class ConfiguracionPeriodoCalificacionViewSet(viewsets.ModelViewSet):
     """
     Control administrativo de los periodos (lapsos) de calificación.
 
-    Requiere autenticación JWT (IsAuthenticated). Permite al personal
-    administrativo del panel escolar:
+    Requiere rol administrador. Permite al personal administrativo del panel escolar:
     - Consultar los lapsos existentes (Diciembre, Abril, Julio).
     - Modificar la fecha límite de carga de notas.
     - Alternar el switch manual 'activo_manual' de apertura/cierre.
@@ -1890,7 +1924,7 @@ class ConfiguracionPeriodoCalificacionViewSet(viewsets.ModelViewSet):
     """
     queryset = PeriodoCalificacion.objects.all().order_by('numero_periodo')
     serializer_class = PeriodoCalificacionSerializer
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [EsAdministrador]
 
     def perform_destroy(self, instance):
         """
@@ -1921,7 +1955,7 @@ class DescargaInformeDescriptivoAPIView(APIView):
     administrativo de la plataforma escolar.
     """
 
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.IsAuthenticated, EsAdministrador]
 
     def get(self, request, *args, **kwargs):
         id_alumno = kwargs.get('alumno_id') or request.query_params.get('id_alumno')
@@ -2083,7 +2117,7 @@ class DescargaBoletaCualitativaAPIView(APIView):
     Requiere autenticación JWT (IsAuthenticated).
     """
 
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.IsAuthenticated, EsAdministrador]
 
     def get(self, request, *args, **kwargs):
         id_alumno = kwargs.get('alumno_id') or request.query_params.get('id_alumno')
@@ -2143,7 +2177,7 @@ class DescargaBoletaCualitativaAPIView(APIView):
 class DescargaBoletaCualitativaExcelAPIView(APIView):
     """Descarga la boleta cualitativa individual en formato Word editable (.docx)."""
 
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.IsAuthenticated, EsAdministrador]
 
     def get(self, request, *args, **kwargs):
         id_alumno = kwargs.get('alumno_id') or request.query_params.get('id_alumno')
@@ -2212,7 +2246,7 @@ class RegistrarConstanciaProsecucionAPIView(APIView):
     plataforma escolar: requiere autenticación JWT (IsAuthenticated).
     """
 
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.IsAuthenticated, EsAdministrador]
 
     def post(self, request, *args, **kwargs):
         serializer = ConstanciaProsecucionFinalSerializer(data=request.data)
@@ -2246,7 +2280,7 @@ class DescargaConstanciaProsecucionAPIView(APIView):
     autenticación JWT (IsAuthenticated).
     """
 
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.IsAuthenticated, EsAdministrador]
 
     def get(self, request, alumno_id, *args, **kwargs):
         try:
@@ -2278,12 +2312,19 @@ class AsistenciaPublicaGruposAPIView(APIView):
     Autenticado por URLTokenAsistenciaAuthentication (token público).
     """
     authentication_classes = [URLTokenAsistenciaAuthentication]
-    permission_classes = [permissions.AllowAny]
+    permission_classes = [permissions.IsAuthenticated]
 
     def get(self, request):
-        grupos = GruposAcademicos.objects.select_related(
+        config = getattr(request.user, 'token_periodo', None)
+        if not isinstance(config, ConfiguracionAsistenciaPublica):
+            return Response(
+                {'detail': 'Token de asistencia requerido.'},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+
+        grupos = _grupos_autorizados_por_enlace(config).select_related(
             'grado', 'seccion', 'turno'
-        ).all()
+        )
 
         data = [
             {
@@ -2306,18 +2347,32 @@ class AsistenciaPublicaAlumnosAPIView(APIView):
     Recibe grupo_id como query parameter.
     """
     authentication_classes = [URLTokenAsistenciaAuthentication]
-    permission_classes = [permissions.AllowAny]
+    permission_classes = [permissions.IsAuthenticated]
 
     def get(self, request):
+        config = getattr(request.user, 'token_periodo', None)
+        if not isinstance(config, ConfiguracionAsistenciaPublica):
+            return Response(
+                {'detail': 'Token de asistencia requerido.'},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+
         grupo_id = request.query_params.get('grupo_id')
         if not grupo_id:
             return Response(
                 {'detail': 'grupo_id es requerido'},
                 status=status.HTTP_400_BAD_REQUEST
             )
+        try:
+            grupo_id = int(grupo_id)
+        except (TypeError, ValueError):
+            return Response(
+                {'detail': 'grupo_id debe ser un identificador numérico.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         try:
-            grupo = GruposAcademicos.objects.get(id_grupo=grupo_id)
+            grupo = _grupos_autorizados_por_enlace(config).get(id_grupo=grupo_id)
         except GruposAcademicos.DoesNotExist:
             return Response(
                 {'detail': 'Grupo no encontrado'},
@@ -2352,9 +2407,16 @@ class RegistrarAsistenciaPublicaAPIView(APIView):
     Recibe grupo_id y lista de asistencias en el body.
     """
     authentication_classes = [URLTokenAsistenciaAuthentication]
-    permission_classes = [permissions.AllowAny]
+    permission_classes = [permissions.IsAuthenticated]
 
     def post(self, request):
+        config = getattr(request.user, 'token_periodo', None)
+        if not isinstance(config, ConfiguracionAsistenciaPublica):
+            return Response(
+                {'detail': 'Token de asistencia requerido.'},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+
         grupo_id = request.data.get('grupo_id')
         asistencias = request.data.get('asistencias', [])
 
@@ -2362,6 +2424,13 @@ class RegistrarAsistenciaPublicaAPIView(APIView):
             return Response(
                 {'detail': 'grupo_id es requerido'},
                 status=status.HTTP_400_BAD_REQUEST
+            )
+        try:
+            grupo_id = int(grupo_id)
+        except (TypeError, ValueError):
+            return Response(
+                {'detail': 'grupo_id debe ser un identificador numérico.'},
+                status=status.HTTP_400_BAD_REQUEST,
             )
 
         if not asistencias or not isinstance(asistencias, list):
@@ -2371,7 +2440,7 @@ class RegistrarAsistenciaPublicaAPIView(APIView):
             )
 
         try:
-            grupo = GruposAcademicos.objects.get(id_grupo=grupo_id)
+            grupo = _grupos_autorizados_por_enlace(config).get(id_grupo=grupo_id)
         except GruposAcademicos.DoesNotExist:
             return Response(
                 {'detail': 'Grupo no encontrado'},
@@ -2379,20 +2448,63 @@ class RegistrarAsistenciaPublicaAPIView(APIView):
             )
 
         errores = []
-        creados = 0
-        actualizados = 0
+        datos_validados = []
+        alumnos_vistos = set()
 
-        for item in asistencias:
-            serializer = RegistroAsistenciaInputSerializer(data=item)
-            if not serializer.is_valid():
-                errores.append({
-                    'id_alumno': item.get('id_alumno'),
-                    'errores': serializer.errors,
-                })
-                continue
+        with transaction.atomic():
+            for indice, item in enumerate(asistencias):
+                if not isinstance(item, dict):
+                    errores.append({
+                        'indice': indice,
+                        'errores': 'Cada asistencia debe ser un objeto.',
+                    })
+                    continue
 
-            datos = serializer.validated_data
-            try:
+                serializer = RegistroAsistenciaInputSerializer(data=item)
+                if not serializer.is_valid():
+                    errores.append({
+                        'id_alumno': item.get('id_alumno'),
+                        'errores': serializer.errors,
+                    })
+                    continue
+
+                datos = serializer.validated_data
+                alumno_id = datos['id_alumno']
+                if datos['fecha'] != config.fecha_dia:
+                    errores.append({
+                        'id_alumno': alumno_id,
+                        'errores': {'fecha': ['La fecha no corresponde al enlace de asistencia.']},
+                    })
+                    continue
+                if alumno_id in alumnos_vistos:
+                    errores.append({
+                        'id_alumno': alumno_id,
+                        'errores': {'id_alumno': ['El alumno está repetido en la solicitud.']},
+                    })
+                    continue
+                alumnos_vistos.add(alumno_id)
+
+                if not Inscripciones.objects.filter(
+                    grupo=grupo,
+                    alumno_id=alumno_id,
+                    estado_inscripcion='Activa',
+                ).exists():
+                    errores.append({
+                        'id_alumno': alumno_id,
+                        'errores': {'id_alumno': ['El alumno no pertenece al grupo autorizado.']},
+                    })
+                    continue
+                datos_validados.append(datos)
+
+            if errores:
+                return Response(
+                    {'detail': 'No se registró ninguna asistencia.', 'errores': errores},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            creados = 0
+            actualizados = 0
+            for datos in datos_validados:
                 obj, created = Asistencias.objects.update_or_create(
                     alumno_id=datos['id_alumno'],
                     grupo=grupo,
@@ -2403,17 +2515,19 @@ class RegistrarAsistenciaPublicaAPIView(APIView):
                     creados += 1
                 else:
                     actualizados += 1
-            except Exception as exc:
-                errores.append({
-                    'id_alumno': datos['id_alumno'],
-                    'errores': str(exc),
-                })
 
         return Response({
             'creados': creados,
             'actualizados': actualizados,
-            'errores': errores,
-        }, status=status.HTTP_200_OK if not errores else status.HTTP_207_MULTI_STATUS)
+        }, status=status.HTTP_200_OK)
+
+
+def _grupos_autorizados_por_enlace(config):
+    return GruposAcademicos.objects.filter(
+        periodo__activo=True,
+        periodo__fecha_inicio__lte=config.fecha_dia,
+        periodo__fecha_fin__gte=config.fecha_dia,
+    )
 
 
 class ConfiguracionAsistenciaPublicaViewSet(viewsets.ModelViewSet):
@@ -2476,7 +2590,7 @@ class ConfiguracionAsistenciaPublicaViewSet(viewsets.ModelViewSet):
 
 
 class ConfiguracionInstitucionalAPIView(APIView):
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [EsAdministrador]
 
     def get(self, request, *args, **kwargs):
         config = ConfiguracionInstitucional.get_solo()
@@ -2526,7 +2640,7 @@ class ConfiguracionInstitucionalAPIView(APIView):
 
 
 class ConstanciaProsecucionAlumnoAPIView(APIView):
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.IsAuthenticated, EsAdministrador]
 
     def get(self, request, alumno_id, *args, **kwargs):
         try:
@@ -2617,7 +2731,7 @@ class ConstanciaProsecucionAlumnoAPIView(APIView):
 
 
 class ExportarConstanciasLoteAPIView(APIView):
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.IsAuthenticated, EsAdministrador]
 
     def get(self, request, *args, **kwargs):
         grado_id = request.query_params.get('grado')
