@@ -180,7 +180,7 @@ def contexto_grupo_calificacion(tablas_legacy, tablas_grupos_calificacion):
         fecha_inscripcion=timezone.now(),
         estado_inscripcion='Activa',
     )
-    PeriodoCalificacion.objects.create(
+    periodo_calificacion = PeriodoCalificacion.objects.create(
         numero_periodo=1,
         fecha_limite=timezone.now() + timedelta(days=30),
         activo_manual=True,
@@ -191,9 +191,11 @@ def contexto_grupo_calificacion(tablas_legacy, tablas_grupos_calificacion):
     )
     return {
         'enlace': enlace,
+        'grupo': grupo,
         'grado': grado,
         'seccion': seccion,
         'alumno': alumno,
+        'periodo_calificacion': periodo_calificacion,
     }
 
 
@@ -273,3 +275,118 @@ class TestCalificacionPublicaCriterios:
         )
         assert resp.status_code == status.HTTP_400_BAD_REQUEST  # nosec B101
         assert resp.data['lapso_permitido'] == 1  # nosec B101
+
+    def test_endpoints_publicos_rechazan_periodo_cerrado(
+        self, api_client, contexto_grupo_calificacion
+    ):
+        ctx = contexto_grupo_calificacion
+        ctx['periodo_calificacion'].activo_manual = False
+        ctx['periodo_calificacion'].save(update_fields=['activo_manual'])
+        token = ctx['enlace'].token_acceso
+
+        respuesta_token = api_client.get(
+            f'/api/core/calificacion-publica/publico/{token}/'
+        )
+        respuesta_estudiantes = api_client.get(
+            '/api/core/calificacion-publica/publico/estudiantes/',
+            {
+                'token': token,
+                'grado': ctx['grado'].id_grado,
+                'seccion': ctx['seccion'].id_seccion,
+                'lapso': 1,
+            },
+        )
+        respuesta_criterio = api_client.post(
+            '/api/core/calificacion-publica/criterios/crear/',
+            {
+                'token': token,
+                'grado': ctx['grado'].id_grado,
+                'seccion': ctx['seccion'].id_seccion,
+                'lapso': 1,
+                'descripcion_criterio': 'No debe crearse con el lapso cerrado',
+            },
+            format='json',
+        )
+        respuesta_guardado = api_client.post(
+            '/api/core/calificacion-publica/guardar/',
+            {
+                'token': token,
+                'grado': str(ctx['grado'].id_grado),
+                'seccion': str(ctx['seccion'].id_seccion),
+                'lapso': 1,
+                'alumnos_evaluaciones': [],
+            },
+            format='json',
+        )
+
+        for respuesta in (
+            respuesta_token,
+            respuesta_estudiantes,
+            respuesta_criterio,
+            respuesta_guardado,
+        ):
+            assert respuesta.status_code == status.HTTP_403_FORBIDDEN  # nosec B101
+            assert 'cerrado' in respuesta.data['detail'].lower()  # nosec B101
+
+    @pytest.mark.parametrize(
+        ('nivel_nombre', 'grado_nombre'),
+        [
+            ('Educación Inicial', 'Transición'),
+            ('Primaria', 'Preescolar 3'),
+        ],
+    )
+    def test_endpoints_publicos_rechazan_inicial_y_preescolar(
+        self, api_client, contexto_grupo_calificacion, nivel_nombre, grado_nombre
+    ):
+        ctx = contexto_grupo_calificacion
+        ctx['grupo'].nivel.nombre_nivel = nivel_nombre
+        ctx['grupo'].nivel.save(update_fields=['nombre_nivel'])
+        ctx['grado'].nombre_grado = grado_nombre
+        ctx['grado'].save(update_fields=['nombre_grado'])
+        token = ctx['enlace'].token_acceso
+
+        respuesta_token = api_client.get(
+            f'/api/core/calificacion-publica/publico/{token}/'
+        )
+        respuesta_estudiantes = api_client.get(
+            '/api/core/calificacion-publica/publico/estudiantes/',
+            {
+                'token': token,
+                'grado': ctx['grado'].id_grado,
+                'seccion': ctx['seccion'].id_seccion,
+                'lapso': 1,
+            },
+        )
+        respuesta_criterio = api_client.post(
+            '/api/core/calificacion-publica/criterios/crear/',
+            {
+                'token': token,
+                'grado': ctx['grado'].id_grado,
+                'seccion': ctx['seccion'].id_seccion,
+                'lapso': 1,
+                'descripcion_criterio': 'No debe crearse para Inicial',
+            },
+            format='json',
+        )
+        respuesta_guardado = api_client.post(
+            '/api/core/calificacion-publica/guardar/',
+            {
+                'token': token,
+                'grado': str(ctx['grado'].id_grado),
+                'seccion': str(ctx['seccion'].id_seccion),
+                'lapso': 1,
+                'alumnos_evaluaciones': [],
+            },
+            format='json',
+        )
+
+        assert respuesta_token.status_code == status.HTTP_200_OK  # nosec B101
+        assert respuesta_token.data['grados_disponibles'] == []  # nosec B101
+        assert respuesta_token.data['criterios_por_grado'] == []  # nosec B101
+        for respuesta in (
+            respuesta_estudiantes,
+            respuesta_criterio,
+            respuesta_guardado,
+        ):
+            assert respuesta.status_code == status.HTTP_400_BAD_REQUEST  # nosec B101
+            assert 'preescolar' in respuesta.data['detail'].lower()  # nosec B101

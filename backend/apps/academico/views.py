@@ -29,7 +29,6 @@ from .serializers import (
     AlumnoInscripcionSerializer,
     PeriodoInscripcionSerializer,
     PeriodoCalificacionSerializer,
-    CargaMasivaCalificacionesSerializer,
     CargaMasivaCriteriosSerializer,
     ConstanciaProsecucionFinalSerializer,
     ConfiguracionInstitucionalSerializer,
@@ -1429,6 +1428,7 @@ class InscripcionDocenteExternaAPIView(APIView):
         grupos = (
             GruposAcademicos.objects
             .select_related('grado', 'seccion', 'turno', 'nivel')
+            .filter(periodo__activo=True)
             .order_by('nivel__nombre_nivel', 'grado__orden', 'seccion__nombre_seccion')
         )
         grupos_data = [
@@ -1472,7 +1472,10 @@ class InscripcionDocenteExternaAPIView(APIView):
             return error
 
         # 2) Procesar la inscripción con el serializador existente.
-        serializer = AlumnoInscripcionSerializer(data=request.data)
+        serializer = AlumnoInscripcionSerializer(
+            data=request.data,
+            context={'periodo_inscripcion_externa': periodo},
+        )
         if serializer.is_valid():
             try:
                 inscripcion = serializer.save()
@@ -1694,85 +1697,32 @@ class PeriodoInscripcionDetailAPIView(RetrieveUpdateDestroyAPIView):
 
 class CargaCalificacionesDocenteExternaAPIView(APIView):
     """
-    Endpoint público para la carga masiva de calificaciones por los docentes.
+    Endpoint retirado: la carga masiva de calificaciones numéricas no tiene
+    una interfaz activa ni una persistencia de dominio implementada.
 
     - POST /api/academico/calificaciones/cargar-externa/?token=...
-
-    Accesible por URL externa sin sesión JWT (AllowAny). Valida el token del
-    lapso y que el periodo esté abierto (esta_abierto(): switch manual +
-    fecha límite) antes de persistir la sección completa con guardar_lote(),
-    que garantiza atomicidad (rollback total) e idempotencia (update_or_create).
     """
     permission_classes = [permissions.AllowAny]
-    serializer_class = CargaMasivaCalificacionesSerializer
 
     @swagger_auto_schema(
         tags=['Calificaciones'],
-        operation_summary='Carga masiva de notas de un lapso (docente externo)',
-        operation_description='Recibe el lote de calificaciones de una sección '
-                              'para un lapso abierto y lo persiste de forma '
-                              'atómica e idempotente. Acceso por token en la '
-                              'URL sin sesión JWT.',
-        manual_parameters=[
-            openapi.Parameter(
-                'token', openapi.IN_QUERY, type=openapi.TYPE_STRING,
-                description='Token seguro del periodo de calificación.',
-            ),
-        ],
-        request_body=CargaMasivaCalificacionesSerializer,
+        operation_summary='Carga masiva de calificaciones deshabilitada',
+        operation_description='Esta ruta está deshabilitada porque no existe '
+                              'una persistencia funcional conectada a la interfaz.',
         responses={
-            200: openapi.Response('Lote guardado (desglose creadas/actualizadas)'),
-            400: openapi.Response('Periodo cerrado, datos inválidos o reglas pedagógicas'),
-            403: openapi.Response('Token ausente o inválido'),
+            501: openapi.Response('Carga masiva no implementada'),
         },
     )
     def post(self, request, *args, **kwargs):
-        # 1) Gobernanza del acceso docente (servicio único): token ->
-        #    periodo vigente. Las excepciones de dominio se traducen aquí
-        #    a la respuesta HTTP correspondiente.
-        token = request.query_params.get('token')
-        try:
-            periodo = PeriodoAccesoService.resolver_y_validar_periodo(token)
-        except TokenInvalidoError as exc:
-            return Response({'detail': exc.message}, status=status.HTTP_403_FORBIDDEN)
-        except PeriodoCerradoError as exc:
-            return Response({'detail': exc.message}, status=status.HTTP_400_BAD_REQUEST)
-
-        # 2) Validación sintáctica del lote.
-        serializer = self.serializer_class(data=request.data)
-        if not serializer.is_valid():
-            return Response(
-                {'success': False, 'error': 'Datos inválidos.', 'details': serializer.errors},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        # 3) Persistencia atómica e idempotente de la sección completa.
-        try:
-            resumen = serializer.guardar_lote(periodo_objeto=periodo)
-        except ValidationError as exc:
-            # El rollback total y la auditoría (logger.debug) ya ocurrieron
-            # dentro de guardar_lote(); aquí se traduce a respuesta 400.
-            detalle = exc.message_dict if hasattr(exc, 'message_dict') else exc.messages
-            return Response(
-                {'success': False,
-                 'error': 'Una o más notas incumplen las reglas de calificación; no se guardó ninguna.',
-                 'details': detalle},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-        except IntegrityError:
-            logger.debug('Error de integridad guardando lote de calificaciones', exc_info=True)
-            return Response(
-                {'success': False, 'error': 'El lote referencia alumnos o grupos inexistentes.'},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-        except Exception:
-            logger.debug('Error inesperado guardando lote de calificaciones', exc_info=True)
-            return Response(
-                {'success': False, 'error': 'No se pudieron guardar las calificaciones.'},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            )
-
-        return Response({'success': True, **resumen}, status=status.HTTP_200_OK)
+        return Response(
+            {
+                'detail': (
+                    'La carga masiva de calificaciones está deshabilitada; '
+                    'esta función aún no cuenta con persistencia implementada.'
+                ),
+            },
+            status=status.HTTP_501_NOT_IMPLEMENTED,
+        )
 
 
 class CargaCriteriosDocenteExternaAPIView(APIView):

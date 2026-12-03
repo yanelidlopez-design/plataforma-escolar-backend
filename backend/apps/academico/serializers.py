@@ -1,6 +1,5 @@
 import logging
 
-from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 from rest_framework import serializers
@@ -12,8 +11,6 @@ from .models import (
     Asistencias,
     PeriodoInscripcion,
     PeriodoCalificacion,
-    CriterioEvaluacion,
-    EvaluacionLapsoCriterio,
     ConstanciaProsecucionFinal,
     ConfiguracionAsistenciaPublica,
     ConfiguracionInstitucional,
@@ -620,6 +617,24 @@ class AlumnoInscripcionSerializer(serializers.Serializer):
     monto_pago = serializers.DecimalField(max_digits=10, decimal_places=2, required=False, allow_null=True)
     referencia_bancaria = serializers.CharField(max_length=100, required=False, allow_blank=True, allow_null=True)
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if self.context.get('periodo_inscripcion_externa'):
+            self.fields['fecha_inscripcion'].read_only = True
+            self.fields['estado_inscripcion'].read_only = True
+
+    def validate(self, attrs):
+        if self.context.get('periodo_inscripcion_externa') and not (
+            GruposAcademicos.objects.filter(
+                pk=attrs['id_grupo'],
+                periodo__activo=True,
+            ).exists()
+        ):
+            raise serializers.ValidationError({
+                'id_grupo': 'Debe seleccionar un grupo de un período académico activo.',
+            })
+        return attrs
+
     def create(self, validated_data):
         from apps.personal.models import RepresentantesLegales, AlumnoRepresentante
 
@@ -627,8 +642,13 @@ class AlumnoInscripcionSerializer(serializers.Serializer):
         parentesco = validated_data.pop('parentesco', 'Padre') or 'Padre'
         direccion_data = validated_data.pop('direccion', None)
         id_grupo = validated_data.pop('id_grupo')
-        fecha_inscripcion = validated_data.pop('fecha_inscripcion', None) or timezone.now()
-        estado_inscripcion = validated_data.pop('estado_inscripcion', 'Activa') or 'Activa'
+        inscripcion_externa = bool(self.context.get('periodo_inscripcion_externa'))
+        if inscripcion_externa:
+            fecha_inscripcion = timezone.now()
+            estado_inscripcion = 'Activa'
+        else:
+            fecha_inscripcion = validated_data.pop('fecha_inscripcion', None) or timezone.now()
+            estado_inscripcion = validated_data.pop('estado_inscripcion', 'Activa') or 'Activa'
         # Campos obligatorios de Alumnos no siempre enviados por el frontend:
         if not validated_data.get('fecha_inscripcion_inicial'):
             validated_data['fecha_inscripcion_inicial'] = timezone.now().date()
@@ -644,6 +664,15 @@ class AlumnoInscripcionSerializer(serializers.Serializer):
 
         try:
             with transaction.atomic():
+                grupo_query = GruposAcademicos.objects.filter(pk=id_grupo)
+                if inscripcion_externa:
+                    grupo_query = grupo_query.filter(periodo__activo=True)
+                grupo = grupo_query.first()
+                if grupo is None:
+                    raise serializers.ValidationError({
+                        'id_grupo': 'El grupo seleccionado no está disponible para inscripción.',
+                    })
+
                 # 1) Resolver representante de forma idempotente por cédula.
                 representante, _ = RepresentantesLegales.objects.update_or_create(
                     cedula=representante_data['cedula'],
@@ -679,7 +708,6 @@ class AlumnoInscripcionSerializer(serializers.Serializer):
                 )
 
                 # 5) Registrar la inscripción académica formal en el grupo provisto.
-                grupo = GruposAcademicos.objects.get(pk=id_grupo)
                 inscripcion = Inscripciones.objects.create(
                     alumno=alumno,
                     grupo=grupo,
@@ -785,81 +813,18 @@ class NotaEstudianteInputSerializer(serializers.Serializer):
 
 class CargaMasivaCalificacionesSerializer(serializers.Serializer):
     """
-    Lote de calificaciones de una sección (grupo académico) para un lapso.
+    Esquema legado de una carga masiva cuya persistencia aún no está implementada.
 
-    JSON conceptual:
-    {
-      "id_grupo_academico": 5,
-      "calificaciones": [
-        {"id_alumno": 31, "nota_literal": "B", "informe_descriptivo": null},
-        {"id_alumno": 32, "nota_literal": null, "informe_descriptivo": "Avanza con entusiasmo"}
-      ]
-    }
-
-    Reglas de negocio:
-    - Atomicidad: si una sola nota del lote incumple las reglas pedagógicas
-      (clean() de CalificacionLiteral), se revierte TODA la sección.
-    - Idempotencia: update_or_create por (alumno, grupo, periodo); reenviar el
-      formulario actualiza la nota preexistente sin error de duplicado.
+    El endpoint asociado responde 501 y esta clase no debe usarse para guardar.
     """
 
     id_grupo_academico = serializers.IntegerField()
     calificaciones = NotaEstudianteInputSerializer(many=True)
 
-    def guardar_lote(self, periodo_objeto):
-        """
-        Persiste el lote de forma atómica e idempotente para el periodo dado.
-
-        Retorna un resumen de la operación:
-        {'id_grupo_academico', 'id_periodo', 'creadas', 'actualizadas', 'total'}
-        """
-        id_grupo_academico = self.validated_data['id_grupo_academico']
-        items = self.validated_data['calificaciones']
-
-        creadas = 0
-        actualizadas = 0
-
-        try:
-            with transaction.atomic():
-                for item in items:
-                    nota_literal = (item.get('nota_literal') or '').strip() or None
-                    informe_descriptivo = (item.get('informe_descriptivo') or '').strip() or None
-
-                    # TODO (PASO 2): migrar a EvaluacionLapsoCriterio.objects.update_or_create
-                    # con criterio_id + indicador. Por ahora se mantiene el lote
-                    # sin escritura física para no romper la importación del módulo.
-                    creado = False
-                    # EvaluacionLapsoCriterio requiere criterio_id + indicador,
-                    # que no forman parte del payload NotaEstudianteInputSerializer actual.
-
-                    if creado:
-                        creadas += 1
-                    else:
-                        actualizadas += 1
-        except ValidationError:
-            # Auditoría: el traceback queda registrado y la excepción se
-            # propaga para que la vista responda al cliente. Al capturar
-            # FUERA del bloque atomic, el rollback de la sección completa
-            # (incluidas las notas ya escritas del lote) ya se ejecutó.
-            logger.debug(
-                'Rollback del lote de calificaciones del grupo %s (lapso %s)',
-                id_grupo_academico, getattr(periodo_objeto, 'pk', None), exc_info=True,
-            )
-            raise
-        except IntegrityError:
-            logger.debug(
-                'Error de integridad en el lote de calificaciones del grupo %s (lapso %s)',
-                id_grupo_academico, getattr(periodo_objeto, 'pk', None), exc_info=True,
-            )
-            raise
-
-        return {
-            'id_grupo_academico': id_grupo_academico,
-            'id_periodo': periodo_objeto.pk,
-            'creadas': creadas,
-            'actualizadas': actualizadas,
-            'total': len(items),
-        }
+    def guardar_lote(self):
+        raise NotImplementedError(
+            'La persistencia de carga masiva de calificaciones no está implementada.'
+        )
 
 
 class PeriodoCalificacionSerializer(serializers.ModelSerializer):

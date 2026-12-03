@@ -21,7 +21,12 @@ from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APIClient
 
-from apps.academico.models import PeriodoInscripcion, GruposAcademicos, Alumnos
+from apps.academico.models import (
+    Alumnos,
+    GruposAcademicos,
+    Inscripciones,
+    PeriodoInscripcion,
+)
 from apps.personal.models import Profesores
 from apps.core.models import (
     Usuarios,
@@ -241,6 +246,59 @@ def test_inscripcion_externa_exitosa(api_client, periodo_activo, tablas_legacy, 
     assert response.status_code == status.HTTP_201_CREATED  # nosec B101
     assert response.data['success'] is True  # nosec B101
     assert 'inscripcion_id' in response.data  # nosec B101
+
+
+@pytest.mark.django_db
+def test_inscripcion_externa_ignora_estado_y_fecha_del_cliente(
+    api_client, periodo_activo, tablas_legacy, tablas_core_grupo
+):
+    grupo = _crear_grupo_prueba()
+    data = _payload_inscripcion(id_grupo=grupo.id_grupo)
+    data['fecha_inscripcion'] = 'no-es-una-fecha'
+    data['estado_inscripcion'] = 'Graduado'
+
+    antes = timezone.now()
+    url = reverse('inscripcion_externa') + f'?token={periodo_activo.token_acceso}'
+    response = api_client.post(url, data, format='json')
+    despues = timezone.now()
+
+    assert response.status_code == status.HTTP_201_CREATED  # nosec B101
+    inscripcion = Inscripciones.objects.get(pk=response.data['inscripcion_id'])
+    assert inscripcion.estado_inscripcion == 'Activa'  # nosec B101
+    assert antes <= inscripcion.fecha_inscripcion <= despues  # nosec B101
+
+
+@pytest.mark.django_db
+def test_inscripcion_externa_rechaza_grupo_de_periodo_inactivo(
+    api_client, periodo_activo, tablas_legacy, tablas_core_grupo
+):
+    grupo = _crear_grupo_prueba()
+    grupo.periodo.activo = False
+    grupo.periodo.save(update_fields=['activo'])
+    data = _payload_inscripcion(id_grupo=grupo.id_grupo)
+
+    url = reverse('inscripcion_externa') + f'?token={periodo_activo.token_acceso}'
+    response = api_client.post(url, data, format='json')
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST  # nosec B101
+    assert 'id_grupo' in response.data['errors']  # nosec B101
+    assert not Alumnos.objects.filter(numero_documento_identidad='12345678').exists()  # nosec B101
+
+
+@pytest.mark.django_db
+def test_carga_masiva_no_implementada_no_reporta_exito(api_client):
+    response = api_client.post(
+        '/api/academico/calificaciones/cargar-externa/',
+        {
+            'id_grupo_academico': 1,
+            'calificaciones': [],
+        },
+        format='json',
+    )
+
+    assert response.status_code == status.HTTP_501_NOT_IMPLEMENTED  # nosec B101
+    assert 'persistencia implementada' in response.data['detail']  # nosec B101
+    assert response.data.get('success') is not True  # nosec B101
 
 
 # ---------------------------------------------------------------------------
