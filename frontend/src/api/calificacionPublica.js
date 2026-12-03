@@ -50,3 +50,7 @@ export const obtenerEstudiantesCalificacionPublica = (token, grado, seccion, lap
 // Público: guardar calificaciones
 export const guardarCalificacionesPublica = (data) =>
   axiosInstance.post('/core/calificacion-publica/guardar/', data);
+
+// Público: crear criterio cualitativo para un grupo y lapso
+export const crearCriterioPublico = (data) =>
+  axiosInstance.post('/core/calificacion-publica/criterios/crear/', data);

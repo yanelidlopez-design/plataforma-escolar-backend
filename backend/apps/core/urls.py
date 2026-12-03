@@ -26,6 +26,7 @@ from .views import (
     calificacion_publica_token,
     calificacion_publica_estudiantes,
     calificacion_publica_guardar,
+    calificacion_publica_crear_criterio,
 )
 
 router = DefaultRouter()
@@ -58,6 +59,7 @@ urlpatterns = [
     path('calificacion-publica/publico/estudiantes/', calificacion_publica_estudiantes, name='calificacion-publica-estudiantes'),
     path('calificacion-publica/publico/<str:token>/', calificacion_publica_token, name='calificacion-publica-token'),
     path('calificacion-publica/publico/', calificacion_publica_token, name='calificacion-publica-token-query'),
+    path('calificacion-publica/criterios/crear/', calificacion_publica_crear_criterio, name='calificacion-publica-crear-criterio'),
     path('calificacion-publica/guardar/', calificacion_publica_guardar, name='calificacion-publica-guardar'),
     path('', include(router.urls)),
 ]

@@ -27,7 +27,7 @@ from .models import (
 from apps.personal.models import RegistroPublicoPersonal, Profesores
 from apps.academico.models import (
     Alumnos, GruposAcademicos, Inscripciones, CriterioEvaluacion,
-    EvaluacionLapsoCriterio, ConstanciaProsecucionFinal,
+    CriterioPeriodo, EvaluacionLapsoCriterio, ConstanciaProsecucionFinal,
     PeriodoCalificacion, ConfiguracionInstitucional,
 )
 from rest_framework.viewsets import ViewSet
@@ -1009,13 +1009,19 @@ def calificacion_publica_estudiantes(request):
         pass
     periodo_calificacion = None
     if lapso:
-        try:
-            periodo_calificacion = PeriodoCalificacion.objects.get(
-                numero_periodo=lapso,
-                activo_manual=True,
+        periodo_calificacion = (
+            PeriodoCalificacion.objects
+            .filter(numero_periodo=lapso, activo_manual=True)
+            .order_by('-id')
+            .first()
+        )
+        if periodo_calificacion is None:
+            periodo_calificacion = (
+                PeriodoCalificacion.objects
+                .filter(numero_periodo=lapso)
+                .order_by('-id')
+                .first()
             )
-        except PeriodoCalificacion.DoesNotExist:
-            pass
     try:
         grupo = GruposAcademicos.objects.select_related('grado', 'seccion').get(
             grado_id=grado_id,
@@ -1026,6 +1032,15 @@ def calificacion_publica_estudiantes(request):
         return Response(
             {'detail': 'No existe un grupo activo para el grado y sección seleccionados.'},
             status=status.HTTP_404_NOT_FOUND,
+        )
+    criterios = []
+    if periodo_calificacion:
+        criterios = list(
+            CriterioEvaluacion.objects
+            .filter(grupo=grupo, periodos_configurados__periodo=periodo_calificacion)
+            .distinct()
+            .order_by('materia_nombre', 'id')
+            .values('id', 'materia_nombre', 'descripcion_criterio')
         )
     inscripciones = (
         Inscripciones.objects
@@ -1080,9 +1095,140 @@ def calificacion_publica_estudiantes(request):
         'seccion': seccion_id,
         'lapso': lapso,
         'periodo_escolar': periodo_escolar,
+        'criterios': criterios,
         'total_estudiantes': len(estudiantes),
         'estudiantes': estudiantes,
     }, status=status.HTTP_200_OK)
+
+
+@swagger_auto_schema(method='post', tags=['Calificación Pública'])
+@api_view(['POST'])
+@authentication_classes([])
+@permission_classes([permissions.AllowAny])
+def calificacion_publica_crear_criterio(request):
+    """Endpoint público protegido por token para crear un criterio cualitativo en el grupo/lapso."""
+    token_valor = (request.data.get('token') or request.query_params.get('token') or '').strip()
+    if not token_valor:
+        return Response(
+            {'detail': 'Token de acceso requerido.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    try:
+        enlace = CalificacionPublicaEnlace.objects.get(token_acceso=token_valor)
+    except CalificacionPublicaEnlace.DoesNotExist:
+        return Response(
+            {'detail': 'El enlace de calificación pública no existe.'},
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    if not enlace.activo:
+        return Response(
+            {'detail': 'El formulario de calificación pública se encuentra cerrado temporalmente.'},
+            status=status.HTTP_404_NOT_FOUND,
+        )
+
+    grado_id = request.data.get('grado') or request.data.get('id_grado')
+    seccion_id = request.data.get('seccion') or request.data.get('id_seccion')
+    lapso_raw = request.data.get('lapso') or request.data.get('id_periodo')
+    if not grado_id or not seccion_id or not lapso_raw:
+        return Response(
+            {'detail': 'Debe indicar grado, sección y lapso.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    try:
+        lapso = int(lapso_raw)
+    except (TypeError, ValueError):
+        return Response(
+            {'detail': 'El lapso debe ser un número entero (1, 2 o 3).'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    if lapso not in (1, 2, 3):
+        return Response(
+            {'detail': 'El lapso debe estar entre 1 y 3.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    if enlace.lapso_permitido and lapso != enlace.lapso_permitido:
+        return Response(
+            {
+                'detail': f'Este enlace solo permite gestionar criterios del lapso {enlace.lapso_permitido}.',
+                'lapso_permitido': enlace.lapso_permitido,
+            },
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    descripcion = (
+        request.data.get('descripcion_criterio')
+        or request.data.get('descripcion')
+        or request.data.get('nombre')
+        or request.data.get('titulo')
+        or ''
+    )
+    materia = request.data.get('materia_nombre') or request.data.get('materia') or 'General'
+    if not isinstance(descripcion, str) or not isinstance(materia, str):
+        return Response(
+            {'detail': 'La descripción del criterio debe ser texto.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    descripcion = descripcion.strip()
+    materia = materia.strip() or 'General'
+    if not descripcion:
+        return Response(
+            {'detail': 'La descripción del criterio es obligatoria.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    if len(materia) > 100 or len(descripcion) > 255:
+        return Response(
+            {'detail': 'La descripción admite hasta 255 caracteres y la materia hasta 100.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    grupo = (
+        GruposAcademicos.objects
+        .select_related('grado', 'seccion')
+        .filter(grado_id=grado_id, seccion_id=seccion_id, periodo__activo=True)
+        .first()
+    )
+    if grupo is None:
+        return Response(
+            {'detail': 'No existe un grupo activo para el grado y sección seleccionados.'},
+            status=status.HTTP_404_NOT_FOUND,
+        )
+
+    periodo = (
+        PeriodoCalificacion.objects
+        .filter(numero_periodo=lapso, activo_manual=True)
+        .order_by('-id')
+        .first()
+    )
+    if periodo is None:
+        periodo = (
+            PeriodoCalificacion.objects
+            .filter(numero_periodo=lapso)
+            .order_by('-id')
+            .first()
+        )
+    if periodo is None:
+        return Response(
+            {'detail': f'No existe un período de calificación configurado para el lapso {lapso}.'},
+            status=status.HTTP_404_NOT_FOUND,
+        )
+
+    criterio, _ = CriterioEvaluacion.objects.get_or_create(
+        grupo=grupo,
+        descripcion_criterio=descripcion,
+        defaults={'materia_nombre': materia},
+    )
+    _, asignado = CriterioPeriodo.objects.get_or_create(
+        criterio=criterio,
+        periodo=periodo,
+    )
+    return Response(
+        {
+            'id': criterio.id,
+            'materia_nombre': criterio.materia_nombre,
+            'descripcion_criterio': criterio.descripcion_criterio,
+        },
+        status=status.HTTP_201_CREATED if asignado else status.HTTP_200_OK,
+    )
 
 
 @swagger_auto_schema(method='post', tags=['Calificación Pública'])

@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import {
   Clock, Check, CheckCircle, AlertCircle, Users, Save, RotateCcw, School,
-  ArrowLeft, FileText, ChevronRight, Search,
+  ArrowLeft, FileText, ChevronRight, Search, Plus, X,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import UrlCerradaView from '../components/urlsExternas/UrlCerradaView';
@@ -10,6 +10,7 @@ import {
   validarTokenCalificacionPublica,
   obtenerEstudiantesCalificacionPublica,
   guardarCalificacionesPublica,
+  crearCriterioPublico,
 } from '../api/calificacionPublica';
 
 const INDICADORES_VALIDOS = ['PL', 'L', 'PM', 'EP', 'I'];
@@ -23,11 +24,11 @@ const INDICADOR_LABELS = {
 };
 
 const INDICADOR_COLORS = {
-  PL: 'bg-emerald-600 text-emerald-600',
-  L: 'bg-blue-600 text-blue-600',
-  PM: 'bg-amber-600 text-amber-600',
-  EP: 'bg-orange-600 text-orange-600',
-  I: 'bg-rose-600 text-rose-600',
+  PL: 'bg-emerald-600 text-white',
+  L: 'bg-blue-600 text-white',
+  PM: 'bg-amber-500 text-white',
+  EP: 'bg-orange-500 text-white',
+  I: 'bg-rose-600 text-white',
 };
 
 export default function CalificacionPublica() {
@@ -46,8 +47,14 @@ export default function CalificacionPublica() {
   const [lapsoSeleccionado, setLapsoSeleccionado] = useState(null);
 
   const [estudiantes, setEstudiantes] = useState([]);
+  const [criteriosGrupoApi, setCriteriosGrupoApi] = useState(null);
   const [cargandoEstudiantes, setCargandoEstudiantes] = useState(false);
   const [evaluaciones, setEvaluaciones] = useState({});
+
+  const [mostrarFormCriterio, setMostrarFormCriterio] = useState(false);
+  const [nuevoCriterioMateria, setNuevoCriterioMateria] = useState('');
+  const [nuevoCriterioDesc, setNuevoCriterioDesc] = useState('');
+  const [creandoCriterio, setCreandoCriterio] = useState(false);
 
   const [guardando, setGuardando] = useState(false);
   const [guardadoExitoso, setGuardadoExitoso] = useState(false);
@@ -64,6 +71,7 @@ export default function CalificacionPublica() {
         if (!mounted) return;
         setEnlaceConfig(resp.data);
         setGradosDisponibles(resp.data.grados_disponibles || []);
+        setCriteriosPorGrado(resp.data.criterios_por_grado || []);
         setIndicadoresValidos(resp.data.indicadores_validos || INDICADORES_VALIDOS);
         if (resp.data.lapso_permitido) {
           setLapsoSeleccionado(resp.data.lapso_permitido);
@@ -112,6 +120,11 @@ export default function CalificacionPublica() {
         if (!mounted) return;
         const listaEstudiantes = Array.isArray(res.data) ? res.data : res.data.estudiantes || [];
         setEstudiantes(listaEstudiantes);
+        if (Array.isArray(res.data?.criterios)) {
+          setCriteriosGrupoApi(res.data.criterios);
+        } else {
+          setCriteriosGrupoApi(null);
+        }
 
         const initialEvaluaciones = {};
         listaEstudiantes.forEach((alumno) => {
@@ -208,8 +221,8 @@ export default function CalificacionPublica() {
       setGuardando(true);
       const res = await guardarCalificacionesPublica({
         token: tokenValue,
-        grado: gradoSeleccionado.nombre_grado,
-        seccion: seccionSeleccionada.nombre_seccion,
+        grado: String(gradoSeleccionado.id_grado),
+        seccion: String(seccionSeleccionada.id_seccion),
         lapso: lapso,
         alumnos_evaluaciones,
       });
@@ -235,39 +248,81 @@ export default function CalificacionPublica() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const handleCrearCriterio = async (e) => {
+    e.preventDefault();
+    const descripcion = nuevoCriterioDesc.trim();
+    const materia = nuevoCriterioMateria.trim() || 'General';
+    if (!descripcion) {
+      toast.warning('Escriba la descripción del criterio cualitativo.');
+      return;
+    }
+    const lapso = lapsoSeleccionado || enlaceConfig?.lapso_permitido;
+    if (!gradoSeleccionado || !seccionSeleccionada || !lapso) {
+      toast.warning('Seleccione grado, sección y lapso primero.');
+      return;
+    }
+    try {
+      setCreandoCriterio(true);
+      const res = await crearCriterioPublico({
+        token: tokenValue,
+        grado: gradoSeleccionado.id_grado,
+        seccion: seccionSeleccionada.id_seccion,
+        lapso,
+        materia_nombre: materia,
+        descripcion_criterio: descripcion,
+      });
+      const nuevoCriterio = res.data;
+      setCriteriosGrupoApi((prev) => {
+        const base = Array.isArray(prev) ? prev : criteriosGrupo;
+        if (base.some((c) => c.id === nuevoCriterio.id)) return base;
+        return [...base, nuevoCriterio];
+      });
+      setNuevoCriterioDesc('');
+      setNuevoCriterioMateria('');
+      setMostrarFormCriterio(false);
+      toast.success('Criterio agregado al grupo');
+    } catch (err) {
+      console.error('Error al crear criterio:', err);
+      toast.error(err.response?.data?.detail || 'No se pudo agregar el criterio.');
+    } finally {
+      setCreandoCriterio(false);
+    }
+  };
+
   const estudiantesFiltrados = useMemo(() => {
     if (!filtroNombre.trim()) return estudiantes;
     const term = filtroNombre.toLowerCase();
     return estudiantes.filter(
       (a) =>
-        a.primer_nombre.toLowerCase().includes(term) ||
-        a.segundo_nombre.toLowerCase().includes(term) ||
-        a.primer_apellido.toLowerCase().includes(term) ||
-        a.segundo_apellido.toLowerCase().includes(term) ||
-        a.cedula_escolar.toLowerCase().includes(term)
+        (a.primer_nombre || '').toLowerCase().includes(term) ||
+        (a.segundo_nombre || '').toLowerCase().includes(term) ||
+        (a.primer_apellido || '').toLowerCase().includes(term) ||
+        (a.segundo_apellido || '').toLowerCase().includes(term) ||
+        (a.cedula_escolar || '').toLowerCase().includes(term)
     );
   }, [estudiantes, filtroNombre]);
 
   const criteriosGrupo = useMemo(() => {
+    if (Array.isArray(criteriosGrupoApi)) return criteriosGrupoApi;
     if (!gradoSeleccionado || !seccionSeleccionada) return [];
     const grupo = criteriosPorGrado.find(
       (g) => g.id_grado === gradoSeleccionado.id_grado && g.id_seccion === seccionSeleccionada.id_seccion
     );
     return grupo ? grupo.criterios : [];
-  }, [gradoSeleccionado, seccionSeleccionada, criteriosPorGrado]);
+  }, [criteriosGrupoApi, gradoSeleccionado, seccionSeleccionada, criteriosPorGrado]);
 
   const metricas = useMemo(() => {
-    let total = 0;
+    const total = estudiantes.length * criteriosGrupo.length;
     let completadas = 0;
+    const idsValidos = new Set(criteriosGrupo.map((c) => c.id));
     estudiantes.forEach((alumno) => {
       const evals = evaluaciones[alumno.id_alumno] || {};
-      Object.keys(evals).forEach((idCriterio) => {
-        total++;
-        if (evals[idCriterio].indicador) completadas++;
+      Object.entries(evals).forEach(([idCriterio, datos]) => {
+        if (idsValidos.has(Number(idCriterio)) && datos?.indicador) completadas++;
       });
     });
     return { total, completadas };
-  }, [estudiantes, evaluaciones]);
+  }, [estudiantes, criteriosGrupo, evaluaciones]);
 
   if (verificando) {
     return (
@@ -532,19 +587,14 @@ export default function CalificacionPublica() {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 pt-2 sm:pt-0 border-t border-indigo-700 sm:border-0">
-                  {criteriosGrupo.length > 0 && INDICADORES_VALIDOS.map((ind) => (
-                    <button
-                      key={ind}
-                      type="button"
-                      onClick={() => handleAplicarATodos(idCriterio, ind)}
-                      disabled={criteriosGrupo.length === 0}
-                      className={`flex-1 sm:flex-none text-xs px-3 py-1.5 rounded-lg transition flex items-center justify-center gap-1.5 ${
-                        INDICADOR_COLORS[ind]
-                      }`}
-                    >
-                      <span>{ind}</span>
-                    </button>
-                  ))}
+                  <button
+                    type="button"
+                    onClick={() => setMostrarFormCriterio((prev) => !prev)}
+                    className="inline-flex items-center gap-1.5 bg-white text-indigo-800 hover:bg-indigo-50 text-xs font-semibold px-3.5 py-2 rounded-lg transition shadow-xs"
+                  >
+                    {mostrarFormCriterio ? <X className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
+                    {mostrarFormCriterio ? 'Cerrar' : '+ Agregar Criterio'}
+                  </button>
                 </div>
               </div>
 
@@ -569,6 +619,65 @@ export default function CalificacionPublica() {
                 </div>
               </div>
             </div>
+
+            {mostrarFormCriterio && (
+              <form
+                onSubmit={handleCrearCriterio}
+                className="p-4 sm:p-5 bg-indigo-50/70 border-b border-indigo-200 space-y-3"
+              >
+                <div className="flex items-center justify-between">
+                  <h4 className="text-sm font-bold text-indigo-950">
+                    Nuevo Criterio Cualitativo (aplica a todo el grupo)
+                  </h4>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Área / Materia (opcional)
+                    </label>
+                    <input
+                      type="text"
+                      value={nuevoCriterioMateria}
+                      onChange={(e) => setNuevoCriterioMateria(e.target.value)}
+                      placeholder="Ej: Matemática, Lengua..."
+                      maxLength={100}
+                      className="w-full text-xs sm:text-sm bg-white border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Descripción del Criterio / Indicador *
+                    </label>
+                    <input
+                      type="text"
+                      value={nuevoCriterioDesc}
+                      onChange={(e) => setNuevoCriterioDesc(e.target.value)}
+                      placeholder="Ej: Identifica y resuelve operaciones básicas de fracciones"
+                      maxLength={255}
+                      required
+                      className="w-full text-xs sm:text-sm bg-white border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                  </div>
+                </div>
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setMostrarFormCriterio(false)}
+                    className="px-3 py-1.5 text-xs font-medium text-slate-600 bg-white border border-slate-300 rounded-lg hover:bg-slate-50"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={creandoCriterio || !nuevoCriterioDesc.trim()}
+                    className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold text-white bg-indigo-600 rounded-lg hover:bg-indigo-700 disabled:opacity-50"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    {creandoCriterio ? 'Guardando...' : 'Guardar Criterio'}
+                  </button>
+                </div>
+              </form>
+            )}
 
             <div className="p-3.5 sm:p-4 bg-slate-50 border-b border-slate-200">
               <div className="flex items-center gap-2">
@@ -595,6 +704,23 @@ export default function CalificacionPublica() {
                 <div className="py-12 text-center text-slate-500 text-xs sm:text-sm">
                   <Users className="w-10 h-10 text-slate-300 mx-auto mb-2" />
                   No hay estudiantes activos registrados en este grupo y lapso.
+                </div>
+              ) : criteriosGrupo.length === 0 ? (
+                <div className="py-10 px-4 text-center bg-slate-50 rounded-xl border border-dashed border-slate-300">
+                  <FileText className="w-10 h-10 text-indigo-400 mx-auto mb-2" />
+                  <h4 className="text-sm font-bold text-slate-800">
+                    Aún no hay criterios cualitativos para este grupo y lapso
+                  </h4>
+                  <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
+                    Se cargaron {estudiantes.length} estudiantes. Agrega uno o más criterios cualitativos para comenzar a evaluar a toda la sección.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setMostrarFormCriterio(true)}
+                    className="mt-4 inline-flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold px-4 py-2.5 rounded-lg transition shadow-xs"
+                  >
+                    <Plus className="w-4 h-4" /> + Agregar Criterio
+                  </button>
                 </div>
               ) : estudiantesFiltrados.length === 0 ? (
                 <div className="py-8 text-center text-slate-500 text-xs sm:text-sm">
@@ -630,10 +756,14 @@ export default function CalificacionPublica() {
                             return (
                               <div
                                 key={criterio.id}
-                                className="flex flex-col items-center gap-1 px-2 py-1.5 rounded-lg border text-xs min-w-[70px]"
+                                className="flex flex-col items-start gap-1.5 px-2.5 py-2 rounded-lg border border-slate-200 bg-slate-50/70 text-xs max-w-xs"
+                                title={criterio.descripcion_criterio}
                               >
-                                <span className="text-[10px] font-medium text-slate-500 truncate leading-none">
-                                  {criterio.materia_nombre}
+                                <span className="text-[10px] font-semibold text-indigo-700 uppercase tracking-wide leading-none">
+                                  {criterio.materia_nombre || 'General'}
+                                </span>
+                                <span className="text-[11px] font-medium text-slate-700 leading-snug line-clamp-2">
+                                  {criterio.descripcion_criterio}
                                 </span>
                                 <div className="flex gap-1">
                                   {INDICADORES_VALIDOS.map((ind) => (
