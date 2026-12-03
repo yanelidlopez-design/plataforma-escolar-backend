@@ -3,6 +3,32 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import connection
 
 
+LEGACY_REQUIRED_COLUMNS = {
+    'direcciones': {'id_direccion', 'calle', 'ciudad', 'estado'},
+    'usuarios': {'id_usuario', 'nombre_usuario', 'clave_hash', 'email', 'rol', 'activo'},
+    'periodos_academicos': {'id_periodo', 'codigo_periodo', 'fecha_inicio', 'fecha_fin'},
+    'niveles_educativos': {'id_nivel', 'nombre_nivel'},
+    'turnos': {'id_turno', 'nombre_turno'},
+    'secciones': {'id_seccion', 'nombre_seccion'},
+    'grados_academicos': {'id_grado', 'id_nivel', 'nombre_grado', 'orden'},
+    'profesores': {'id_profesor', 'id_usuario', 'cedula', 'especialidad'},
+    'alumnos': {
+        'id_alumno', 'primer_nombre', 'primer_apellido',
+        'numero_documento_identidad', 'fecha_nacimiento', 'estatus_general',
+    },
+    'grupos_academicos': {
+        'id_grupo', 'id_periodo', 'id_grado', 'id_seccion', 'id_turno',
+    },
+    'inscripciones': {'id_inscripcion', 'id_alumno', 'id_grupo', 'estado_inscripcion'},
+    'calificaciones': {'id_calificacion', 'id_inscripcion', 'calificacion'},
+    'asistencias': {'id_asistencia', 'fecha', 'id_alumno', 'id_grupo', 'estado'},
+    'representantes_legales': {
+        'id_representante', 'primer_nombre', 'primer_apellido', 'cedula', 'telefono_principal',
+    },
+    'alumno_representante': {'id_alumno', 'id_representante', 'parentesco'},
+}
+
+
 class Command(BaseCommand):
     help = 'Create missing legacy tables without altering existing tables or data.'
 
@@ -18,4 +44,24 @@ class Command(BaseCommand):
                 if statement.strip():
                     cursor.execute(statement)
 
+        self._warn_missing_legacy_columns()
         self.stdout.write(self.style.SUCCESS('Esquema legacy verificado (tablas managed=False).'))
+
+    def _warn_missing_legacy_columns(self):
+        table_names = set(connection.introspection.table_names())
+        with connection.cursor() as cursor:
+            for table, required_columns in LEGACY_REQUIRED_COLUMNS.items():
+                if table not in table_names:
+                    self.stderr.write(f'[WARN] No existe la tabla legacy esperada: {table}.')
+                    continue
+
+                actual_columns = {
+                    column.name
+                    for column in connection.introspection.get_table_description(cursor, table)
+                }
+                missing_columns = required_columns - actual_columns
+                if missing_columns:
+                    columns = ', '.join(sorted(missing_columns))
+                    self.stderr.write(
+                        f'[WARN] La tabla legacy {table} no contiene columnas esperadas: {columns}.'
+                    )

@@ -34,6 +34,13 @@ PASSWORD_HASHERS = [
     'django.contrib.auth.hashers.MD5PasswordHasher',
 ]
 
+# Throttling is verified separately; keep shared-IP test runs deterministic.
+REST_FRAMEWORK['DEFAULT_THROTTLE_RATES'] = {
+    **REST_FRAMEWORK.get('DEFAULT_THROTTLE_RATES', {}),
+    'public_form': '10000/minute',
+    'public_form_batch': '10000/minute',
+}
+
 # Django Q desactivado en tests
 Q_CLUSTER = {}
 

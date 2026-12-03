@@ -39,7 +39,13 @@ RUN chmod +x /usr/local/bin/docker-entrypoint.sh \
        CSRF_TRUSTED_ORIGINS=http://localhost \
        python /app/backend/manage.py collectstatic --noinput
 
+RUN groupadd --system appuser \
+    && useradd --system --gid appuser --no-create-home --shell /usr/sbin/nologin appuser \
+    && chown -R appuser:appuser /app/static /app/media
+
 WORKDIR /app/backend
+
+USER appuser
 
 EXPOSE 8000
 

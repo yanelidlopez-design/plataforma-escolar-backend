@@ -53,6 +53,7 @@ from .serializers import (
 from apps.academico.permissions import EsAdministrador
 from apps.academico.models import ConfiguracionAsistenciaPublica
 from apps.academico.serializers import ConfiguracionAsistenciaPublicaSerializer
+from .throttling import PublicFormThrottle
 
 @swagger_auto_schema(method='post', tags=['Authentication'])
 @api_view(['POST'])
@@ -263,6 +264,7 @@ class DireccionesViewSet(viewsets.ModelViewSet):
     queryset = Direcciones.objects.all()
     serializer_class = DireccionesSerializer
     permission_classes = [EsAdministrador]
+    pagination_class = None
 
 
 @swagger_auto_schema(tags=['Configuración Plantel'])
@@ -270,6 +272,7 @@ class ConfiguracionPlantelViewSet(viewsets.ModelViewSet):
     queryset = ConfiguracionPlantel.objects.all()
     serializer_class = ConfiguracionPlantelSerializer
     permission_classes = [EsAdministrador]
+    pagination_class = None
 
 
 @swagger_auto_schema(tags=['Periodos Académicos'])
@@ -277,6 +280,7 @@ class PeriodosAcademicosViewSet(viewsets.ModelViewSet):
     queryset = PeriodosAcademicos.objects.all()
     serializer_class = PeriodosAcademicosSerializer
     permission_classes = [EsAdministrador]
+    pagination_class = None
 
 
 @swagger_auto_schema(tags=['Niveles Educativos'])
@@ -284,6 +288,7 @@ class NivelesEducativosViewSet(viewsets.ModelViewSet):
     queryset = NivelesEducativos.objects.all()
     serializer_class = NivelesEducativosSerializer
     permission_classes = [EsAdministrador]
+    pagination_class = None
 
 
 @swagger_auto_schema(tags=['Turnos'])
@@ -291,6 +296,7 @@ class TurnosViewSet(viewsets.ModelViewSet):
     queryset = Turnos.objects.all()
     serializer_class = TurnosSerializer
     permission_classes = [EsAdministrador]
+    pagination_class = None
 
 
 @swagger_auto_schema(tags=['Grados Académicos'])
@@ -298,6 +304,7 @@ class GradosAcademicosViewSet(viewsets.ModelViewSet):
     queryset = GradosAcademicos.objects.select_related('id_nivel').all()
     serializer_class = GradosAcademicosSerializer
     permission_classes = [EsAdministrador]
+    pagination_class = None
 
 
 @swagger_auto_schema(tags=['Secciones'])
@@ -305,6 +312,7 @@ class SeccionesViewSet(viewsets.ModelViewSet):
     queryset = Secciones.objects.all()
     serializer_class = SeccionesSerializer
     permission_classes = [EsAdministrador]
+    pagination_class = None
 
 
 @swagger_auto_schema(tags=['Usuarios'])
@@ -365,6 +373,7 @@ class ConfiguracionAsistenciaPublicaViewSet(viewsets.ModelViewSet):
     queryset = ConfiguracionAsistenciaPublica.objects.all()
     serializer_class = ConfiguracionAsistenciaPublicaSerializer
     permission_classes = [EsAdministrador]
+    pagination_class = None
 
     def _asegurar_enlace_hoy(self):
         """Verifica si ya existe un enlace activo para hoy. Si no, lo crea automáticamente."""
@@ -442,6 +451,7 @@ class ConfiguracionAsistenciaPublicaViewSet(viewsets.ModelViewSet):
 @api_view(['GET'])
 @authentication_classes([])
 @permission_classes([permissions.AllowAny])
+@throttle_classes([PublicFormThrottle])
 def asistencia_publica_token(request, token=None):
     """Endpoint público para verificar un token de asistencia pública.
     - Busca la ConfiguracionAsistenciaPublica con ese token_acceso.
@@ -510,6 +520,7 @@ def asistencia_publica_link(request):
 @api_view(['GET'])
 @authentication_classes([])
 @permission_classes([permissions.AllowAny])
+@throttle_classes([PublicFormThrottle])
 def asistencia_publica_redirect(request, token):
     """Redirige al frontend a la página de toma de asistencia pública."""
     public_url = f"{settings.FRONTEND_URL.rstrip('/')}/asistencia/{token}"
@@ -537,6 +548,12 @@ class BuzonSoporteListCreateAPIView(ListCreateAPIView):
     search_fields = ['asunto', 'descripcion', 'tipo', 'estado']
     ordering_fields = ['fecha_creacion', 'estado', 'tipo']
     ordering = ['-fecha_creacion']
+    pagination_class = None
+
+    def get_throttles(self):
+        if self.request.method == 'POST':
+            return [PublicFormThrottle()]
+        return []
 
     def get_permissions(self):
         if self.request.method == 'POST':
@@ -647,6 +664,7 @@ class RegistroPublicoPersonalViewSet(ViewSet):
 @api_view(['GET'])
 @authentication_classes([])
 @permission_classes([permissions.AllowAny])
+@throttle_classes([PublicFormThrottle])
 def registro_publico_personal_token(request, token=None):
     """Endpoint público para validar un token de registro de personal."""
     tok = token or request.query_params.get('token')
@@ -705,6 +723,7 @@ def registro_publico_personal_token(request, token=None):
 @api_view(['POST'])
 @authentication_classes([])
 @permission_classes([permissions.AllowAny])
+@throttle_classes([PublicFormThrottle])
 def registro_publico_personal_registrar(request):
     """Endpoint público para registrar personal mediante token válido."""
     serializer = RegistroPersonalCreateSerializer(data=request.data)
@@ -913,6 +932,7 @@ def _validar_ambito_calificacion_publica(enlace, grupo=None, lapso=None):
 @api_view(['GET'])
 @authentication_classes([])
 @permission_classes([permissions.AllowAny])
+@throttle_classes([PublicFormThrottle])
 def calificacion_publica_token(request, token=None):
     """Endpoint público para validar un token de calificación pública."""
     tok = token or request.query_params.get('token')
@@ -1049,6 +1069,7 @@ def calificacion_publica_token(request, token=None):
 @api_view(['GET'])
 @authentication_classes([])
 @permission_classes([permissions.AllowAny])
+@throttle_classes([PublicFormThrottle])
 def calificacion_publica_estudiantes(request):
     """Endpoint público para obtener la nómina de estudiantes de un grado/sección."""
     token_valor = request.query_params.get('token')
@@ -1131,38 +1152,45 @@ def calificacion_publica_estudiantes(request):
             .order_by('materia_nombre', 'id')
             .values('id', 'materia_nombre', 'descripcion_criterio')
         )
-    inscripciones = (
+    inscripciones = list(
         Inscripciones.objects
         .filter(grupo=grupo, estado_inscripcion='Activa')
         .select_related('alumno')
         .order_by('alumno__primer_apellido', 'alumno__primer_nombre')
     )
+    alumno_ids = [inscripcion.alumno_id for inscripcion in inscripciones]
+    evaluaciones_por_alumno = {alumno_id: [] for alumno_id in alumno_ids}
+    evaluaciones = (
+        EvaluacionLapsoCriterio.objects
+        .filter(
+            alumno_id__in=alumno_ids,
+            periodo=periodo_calificacion,
+            criterio__grupo=grupo,
+        )
+        .select_related('criterio')
+    )
+    for evaluacion in evaluaciones:
+        evaluaciones_por_alumno[evaluacion.alumno_id].append({
+            'id_criterio': evaluacion.criterio_id,
+            'materia_nombre': evaluacion.criterio.materia_nombre,
+            'indicador': evaluacion.indicador,
+            'sugerencias': evaluacion.sugerencias or '',
+        })
+
+    constancias_por_alumno = {}
+    if periodo_escolar and alumno_ids:
+        constancias = ConstanciaProsecucionFinal.objects.filter(
+            alumno_id__in=alumno_ids,
+            periodo_escolar=periodo_escolar,
+        ).order_by('pk')
+        for constancia in constancias:
+            constancias_por_alumno.setdefault(constancia.alumno_id, constancia)
+
     estudiantes = []
     for inscripcion in inscripciones:
         alumno = inscripcion.alumno
-        evaluaciones_alumno = []
-        if periodo_calificacion:
-            evals = (
-                EvaluacionLapsoCriterio.objects
-                .filter(alumno=alumno, periodo=periodo_calificacion, criterio__grupo=grupo)
-                .select_related('criterio')
-            )
-            for ev in evals:
-                evaluaciones_alumno.append({
-                    'id_criterio': ev.criterio_id,
-                    'materia_nombre': ev.criterio.materia_nombre,
-                    'indicador': ev.indicador,
-                    'sugerencias': ev.sugerencias or '',
-                })
-        constancia = None
-        try:
-            if periodo_escolar:
-                constancia = ConstanciaProsecucionFinal.objects.filter(
-                    alumno=alumno,
-                    periodo_escolar=periodo_escolar,
-                ).first()
-        except Exception:
-            pass
+        evaluaciones_alumno = evaluaciones_por_alumno[alumno.id_alumno]
+        constancia = constancias_por_alumno.get(alumno.id_alumno)
         estudiantes.append({
             'id_alumno': alumno.id_alumno,
             'cedula_escolar': alumno.cedula_escolar or '',
@@ -1194,6 +1222,7 @@ def calificacion_publica_estudiantes(request):
 @api_view(['POST'])
 @authentication_classes([])
 @permission_classes([permissions.AllowAny])
+@throttle_classes([PublicFormThrottle])
 def calificacion_publica_crear_criterio(request):
     """Endpoint público protegido por token para crear un criterio cualitativo en el grupo/lapso."""
     token_valor = (request.data.get('token') or request.query_params.get('token') or '').strip()
@@ -1303,6 +1332,7 @@ def calificacion_publica_crear_criterio(request):
 @api_view(['POST'])
 @authentication_classes([])
 @permission_classes([permissions.AllowAny])
+@throttle_classes([PublicFormThrottle])
 def calificacion_publica_guardar(request):
     """Endpoint público para guardar calificaciones mediante token válido."""
     serializer = CalificacionGuardarInputSerializer(data=request.data)

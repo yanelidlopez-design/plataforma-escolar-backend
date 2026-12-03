@@ -124,8 +124,7 @@ jobs:
 
     - name: Run bandit security scan (SAST)
       run: |
-        bandit -r backend/apps/ -x "backend/apps/*/tests,backend/apps/*/migrations" -ll -f json -o bandit-report.json || true
-        bandit -r backend/apps/ -x "backend/apps/*/tests,backend/apps/*/migrations" -ll || true
+        bandit -r backend -ll -ii -f json -o bandit-report.json
 
     - name: Upload bandit report
       if: always()

@@ -11,6 +11,7 @@ Cubren:
 from datetime import date, timedelta
 import pytest
 from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APIClient
@@ -202,6 +203,63 @@ def contexto_grupo_calificacion(tablas_legacy, tablas_grupos_calificacion):
 @pytest.mark.django_db
 class TestCalificacionPublicaCriterios:
     """Pruebas para creación y consulta pública de criterios cualitativos."""
+
+    def test_listado_nomina_usa_numero_constante_de_consultas(
+        self, api_client, contexto_grupo_calificacion
+    ):
+        ctx = contexto_grupo_calificacion
+        url = '/api/core/calificacion-publica/publico/estudiantes/'
+        params = {
+            'token': ctx['enlace'].token_acceso,
+            'grado': ctx['grado'].id_grado,
+            'seccion': ctx['seccion'].id_seccion,
+            'lapso': 1,
+        }
+
+        with CaptureQueriesContext(connection) as consultas_un_alumno:
+            respuesta_un_alumno = api_client.get(url, params)
+        assert respuesta_un_alumno.status_code == status.HTTP_200_OK  # nosec B101
+
+        for numero in range(2, 7):
+            alumno = Alumnos.objects.create(
+                primer_nombre=f'Estudiante {numero}',
+                primer_apellido='Prueba',
+                tipo_documento_identidad='V',
+                numero_documento_identidad=f'CI-CALIF-{numero:03d}',
+                cedula_escolar=f'CE-CALIF-{numero:03d}',
+                fecha_nacimiento=date(2018, 5, 10),
+                genero='F',
+                fecha_inscripcion_inicial=date(2025, 9, 16),
+                estatus_general='Activo',
+            )
+            Inscripciones.objects.create(
+                alumno=alumno,
+                grupo=ctx['grupo'],
+                fecha_inscripcion=timezone.now(),
+                estado_inscripcion='Activa',
+            )
+
+        with CaptureQueriesContext(connection) as consultas_seis_alumnos:
+            respuesta_seis_alumnos = api_client.get(url, params)
+        assert respuesta_seis_alumnos.status_code == status.HTTP_200_OK  # nosec B101
+        assert len(respuesta_seis_alumnos.data['estudiantes']) == 6  # nosec B101
+        assert len(consultas_seis_alumnos) == len(consultas_un_alumno)  # nosec B101
+
+    def test_guardado_publico_rechaza_lotes_mayores_a_cien_alumnos(self, api_client):
+        response = api_client.post(
+            '/api/core/calificacion-publica/guardar/',
+            {
+                'token': 'token-no-consultado-por-lote-invalido',
+                'grado': '1',
+                'seccion': '1',
+                'lapso': 1,
+                'alumnos_evaluaciones': [{} for _ in range(101)],
+            },
+            format='json',
+        )
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST  # nosec B101
+        assert 'alumnos_evaluaciones' in response.data  # nosec B101
 
     def test_crear_criterio_publico_y_listar_en_estudiantes(
         self, api_client, contexto_grupo_calificacion

@@ -336,6 +336,29 @@ def test_guardado_valido_actualiza_asistencia_del_grupo(asistencia_context):
     assert Asistencias.objects.get().grupo_id == asistencia_context['grupo'].id_grupo  # nosec B101
 
 
+def test_guardado_rechaza_lotes_mayores_a_cien_alumnos(asistencia_context):
+    config = asistencia_context['config']
+    response = asistencia_context['cliente'].post(
+        f'/api/academico/asistencia-publica/registrar/?token={config.token_acceso}',
+        {
+            'grupo_id': asistencia_context['grupo'].id_grupo,
+            'asistencias': [
+                {
+                    'id_alumno': asistencia_context['alumno'].id_alumno,
+                    'estado': 'P',
+                    'fecha': str(config.fecha_dia),
+                }
+                for _ in range(101)
+            ],
+        },
+        format='json',
+    )
+
+    assert response.status_code == 400  # nosec B101
+    assert 'máximo de 100' in response.data['detail']  # nosec B101
+    assert Asistencias.objects.count() == 0  # nosec B101
+
+
 def test_enlace_expirado_no_autentica_peticion(asistencia_context, monkeypatch):
     config = asistencia_context['config']
     despues_de_vigencia = config.fecha_vigencia_fin + timedelta(seconds=1)

@@ -196,6 +196,8 @@ REST_FRAMEWORK = {
         'rest_framework.authentication.SessionAuthentication',
         'rest_framework.authentication.BasicAuthentication',
     ],
+    'DEFAULT_PAGINATION_CLASS': 'apps.core.pagination.DefaultPageNumberPagination',
+    'PAGE_SIZE': 50,
     'EXCEPTION_HANDLER': 'apps.core.views.buzon_soporte_exception_handler',
 }
 
@@ -330,4 +332,6 @@ PASSWORD_RESET_TIMEOUT = 60 * 60
 REST_FRAMEWORK['DEFAULT_THROTTLE_RATES'] = {
     **REST_FRAMEWORK.get('DEFAULT_THROTTLE_RATES', {}),
     'password_reset': '5/hour',
+    'public_form': env('PUBLIC_FORM_RATE', default='30/minute'),
+    'public_form_batch': env('PUBLIC_FORM_BATCH_RATE', default='10/minute'),
 }

@@ -970,6 +970,7 @@ class CargaMasivaCriteriosSerializer(serializers.Serializer):
     )
     alumnos_evaluaciones = AlumnoCriteriosPayloadSerializer(
         many=True,
+        max_length=100,
         help_text='El lote completo de la sección.',
     )
 

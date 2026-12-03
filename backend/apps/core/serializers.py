@@ -276,7 +276,10 @@ class CalificacionGuardarInputSerializer(serializers.Serializer):
     grado = serializers.CharField(max_length=100, trim_whitespace=True)
     seccion = serializers.CharField(max_length=50, trim_whitespace=True)
     lapso = serializers.IntegerField(min_value=1, max_value=3)
-    alumnos_evaluaciones = serializers.ListField(child=serializers.DictField())
+    alumnos_evaluaciones = serializers.ListField(
+        child=serializers.DictField(),
+        max_length=100,
+    )
 
 
 class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):

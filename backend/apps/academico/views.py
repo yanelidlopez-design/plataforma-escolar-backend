@@ -40,6 +40,7 @@ from .serializers import (
 from .permissions import EsProfesorOAdmin, EsAdministrador
 from .decorators import validate_webhook_signature
 from apps.core.authentication import URLTokenAuthentication, URLTokenAsistenciaAuthentication
+from apps.core.throttling import PublicBatchThrottle, PublicFormThrottle
 from .reports import (
     exportar_alumnos_excel, exportar_alumnos_pdf, exportar_alumnos_csv,
     exportar_inscripciones_excel, exportar_inscripciones_pdf, exportar_inscripciones_csv,
@@ -829,20 +830,18 @@ class AsistenciasViewSet(viewsets.ModelViewSet):
     permission_classes = [EsProfesorOAdmin]
     filterset_fields = ['fecha', 'alumno', 'grupo', 'estado']
     search_fields = ['alumno__primer_nombre', 'alumno__primer_apellido', 'alumno__cedula_escolar']
+    pagination_class = None
 
     def get_queryset(self):
         """
         Filtrado manual por query params (django-filter NO está disponible; restricción del proyecto):
         GET /api/academico/asistencias/?fecha=YYYY-MM-DD&grupo=<id>&estado=P&alumno=<id>
 
-        - Paginación deshabilitada: al filtrar por grupo/fecha se retorna el listado
-          completo en un solo paso (los grupos tardan 35-40 alumnos, sin necesidad de páginas).
+        - Al filtrar por grupo/fecha se retorna el listado completo en un solo paso
+          (los grupos tardan 35-40 alumnos, sin necesidad de páginas).
         - El saneo de valores inválidos (fecha, enteros, estado) y el
           select_related sin N+1 los aplica AsistenciasService.
         """
-        # --- Paginación: ignorar cualquier paginación global y devolver el listado completo ---
-        self.pagination_class = None
-
         params = self.request.query_params
         return AsistenciasService.obtener_queryset_filtrado(
             grupo_id=params.get('grupo'),
@@ -1380,6 +1379,7 @@ class InscripcionDocenteExternaAPIView(APIView):
     """
     authentication_classes = []
     permission_classes = [permissions.AllowAny]
+    throttle_classes = [PublicFormThrottle]
     serializer_class = AlumnoInscripcionSerializer
 
     def _validar_periodo(self, request):
@@ -1561,6 +1561,7 @@ class PeriodoInscripcionListCreateAPIView(ListCreateAPIView):
     permission_classes = [EsAdministrador]
     serializer_class = PeriodoInscripcionSerializer
     queryset = PeriodoInscripcion.objects.all()
+    pagination_class = None
 
     @swagger_auto_schema(
         tags=['Periodos de Inscripción'],
@@ -1598,6 +1599,7 @@ class PeriodoInscripcionListCreateAPIView(ListCreateAPIView):
 class PeriodoInscripcionPublicoAPIView(APIView):
     authentication_classes = []
     permission_classes = [permissions.AllowAny]
+    throttle_classes = [PublicFormThrottle]
 
     def get(self, request, token=None, *args, **kwargs):
         tok = token or request.query_params.get('token')
@@ -1703,6 +1705,7 @@ class CargaCalificacionesDocenteExternaAPIView(APIView):
     - POST /api/academico/calificaciones/cargar-externa/?token=...
     """
     permission_classes = [permissions.AllowAny]
+    throttle_classes = [PublicFormThrottle]
 
     @swagger_auto_schema(
         tags=['Calificaciones'],
@@ -1739,6 +1742,7 @@ class CargaCriteriosDocenteExternaAPIView(APIView):
     """
 
     permission_classes = [permissions.AllowAny]
+    throttle_classes = [PublicBatchThrottle]
     serializer_class = CargaMasivaCriteriosSerializer
 
     @swagger_auto_schema(
@@ -1875,6 +1879,7 @@ class ConfiguracionPeriodoCalificacionViewSet(viewsets.ModelViewSet):
     queryset = PeriodoCalificacion.objects.all().order_by('numero_periodo')
     serializer_class = PeriodoCalificacionSerializer
     permission_classes = [EsAdministrador]
+    pagination_class = None
 
     def perform_destroy(self, instance):
         """
@@ -2263,6 +2268,7 @@ class AsistenciaPublicaGruposAPIView(APIView):
     """
     authentication_classes = [URLTokenAsistenciaAuthentication]
     permission_classes = [permissions.IsAuthenticated]
+    throttle_classes = [PublicFormThrottle]
 
     def get(self, request):
         config = getattr(request.user, 'token_periodo', None)
@@ -2298,6 +2304,7 @@ class AsistenciaPublicaAlumnosAPIView(APIView):
     """
     authentication_classes = [URLTokenAsistenciaAuthentication]
     permission_classes = [permissions.IsAuthenticated]
+    throttle_classes = [PublicFormThrottle]
 
     def get(self, request):
         config = getattr(request.user, 'token_periodo', None)
@@ -2358,6 +2365,7 @@ class RegistrarAsistenciaPublicaAPIView(APIView):
     """
     authentication_classes = [URLTokenAsistenciaAuthentication]
     permission_classes = [permissions.IsAuthenticated]
+    throttle_classes = [PublicBatchThrottle]
 
     def post(self, request):
         config = getattr(request.user, 'token_periodo', None)
@@ -2387,6 +2395,11 @@ class RegistrarAsistenciaPublicaAPIView(APIView):
             return Response(
                 {'detail': 'asistencias debe ser una lista no vacía'},
                 status=status.HTTP_400_BAD_REQUEST
+            )
+        if len(asistencias) > 100:
+            return Response(
+                {'detail': 'Se permite un máximo de 100 alumnos por solicitud.'},
+                status=status.HTTP_400_BAD_REQUEST,
             )
 
         try:
