@@ -141,7 +141,7 @@ def tabla_aprendizaje_criterio(tablas_legacy, tablas_grupos):
                     'UNIQUE ("id_alumno", "id_periodo", "orden"))'
                 )
                 schema_editor.execute(
-                    f'INSERT INTO {temporal} '
+                    f'INSERT INTO {temporal} '  # nosec B608: identifiers are quoted schema names
                     '("id", "id_alumno", "id_periodo", "id_criterio", '
                     '"texto", "sugerencias", "indicador", "orden") '
                     f'SELECT "id", "id_alumno", "id_periodo", "id_criterio", '
