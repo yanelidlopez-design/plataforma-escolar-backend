@@ -207,12 +207,12 @@ def _datos_institucionales():
     """
     # Datos oficiales de fallback del plantel (según especificaciones del Informe Descriptivo)
     FALLBACK = {
-        'nombre_institucion': 'E.B. Creación San José',
+        'nombre_institucion': 'E.B Creación San José',
         'municipio': 'Calabozo',
         'parroquia': 'El Calvario',
         'cdce_estadal': 'CDCE Estadal Calabozo',
         'direccion': 'Urb. San José Obrero, Sector I Calle 1 Manzana A-12',
-        'correo': 'uensanjose4@gmail.com',
+        'correo': 'Uensanjose4@Gmail.Com',
         'cod_dea': 'OD12431208',
         'director_institucion_nombre': '_______________________',
         'director_institucion_cedula': '__________',
@@ -283,6 +283,10 @@ def _agregar_membrete_oficial(contenedor):
         r.font.size = Pt(10)
         r.font.bold = True
 
+    _agregar_escudo_centrado(contenedor, Inches(1.4))
+
+
+def _agregar_escudo_centrado(contenedor, ancho):
     p_escudo = contenedor.add_paragraph()
     p_escudo.alignment = WD_ALIGN_PARAGRAPH.CENTER
     p_escudo.paragraph_format.space_before = Pt(0)
@@ -290,9 +294,35 @@ def _agregar_membrete_oficial(contenedor):
 
     if _ESCUDO_PATH.is_file():
         try:
-            p_escudo.add_run().add_picture(str(_ESCUDO_PATH), width=Inches(1.4))
+            p_escudo.add_run().add_picture(str(_ESCUDO_PATH), width=ancho)
         except Exception as e:
             logger.debug('No se pudo insertar escudo_estado.png: %s', e)
+
+
+def _agregar_membrete_boleta(contenedor, datos_inst):
+    """Agrega las siete líneas institucionales y el escudo de la boleta."""
+    municipio = datos_inst.get('municipio') or 'Calabozo'
+    parroquia = datos_inst.get('parroquia') or 'El Calvario'
+    lineas = (
+        'República Bolivariana De Venezuela',
+        'Ministerio Del Poder Popular Para La Educación',
+        datos_inst.get('nombre_institucion') or 'E.B Creación San José',
+        f"Dirección: {datos_inst.get('direccion') or 'Urb. San José Obrero, Sector I Calle 1 Manzana A-12'}",
+        f"Correo: {datos_inst.get('correo') or 'Uensanjose4@Gmail.Com'}",
+        f"Cod. Dea {datos_inst.get('cod_dea') or 'OD12431208'}",
+        f'{municipio}-{parroquia}',
+    )
+    for texto in lineas:
+        p = contenedor.add_paragraph()
+        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        p.paragraph_format.space_before = Pt(0)
+        p.paragraph_format.space_after = Pt(1)
+        p.paragraph_format.line_spacing = 1.0
+        run = p.add_run(str(texto))
+        run.font.name = 'Arial'
+        run.font.size = Pt(10)
+
+    _agregar_escudo_centrado(contenedor, Cm(1.7))
 
 
 def _configurar_cabecera_pie_pagina(section, incluir_membrete=True):
@@ -887,31 +917,7 @@ def _agregar_cuerpo_boleta_cualitativa(
     # CUERPO DEL DOCUMENTO
     # =======================================================================
 
-    _agregar_membrete_oficial(doc)
-
-    # ---- Subtítulo institucional (datos del plantel debajo del membrete) ----
-    p_inst = doc.add_paragraph()
-    p_inst.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    p_inst.paragraph_format.space_before = Pt(0)
-    p_inst.paragraph_format.space_after = Pt(2)
-    p_inst.paragraph_format.line_spacing = 1.0
-    r_inst = p_inst.add_run(
-        f"{datos_inst['nombre_institucion']} - {datos_inst['municipio']}, {datos_inst['parroquia']}"
-    )
-    r_inst.font.name = 'Arial'
-    r_inst.font.size = Pt(9)
-
-    p_dir = doc.add_paragraph()
-    p_dir.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    p_dir.paragraph_format.space_before = Pt(0)
-    p_dir.paragraph_format.space_after = Pt(6)
-    p_dir.paragraph_format.line_spacing = 1.0
-    r_dir = p_dir.add_run(
-        f"Dirección: {datos_inst['direccion']} | Correo: {datos_inst['correo']} | "
-        f"Cód. DEA: {datos_inst['cod_dea']}"
-    )
-    r_dir.font.name = 'Arial'
-    r_dir.font.size = Pt(8.5)
+    _agregar_membrete_boleta(doc, datos_inst)
 
     # ---- Título del documento ----
     p_titulo = doc.add_paragraph()

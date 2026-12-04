@@ -14,6 +14,7 @@ from datetime import date, timedelta
 
 import docx
 import pytest
+from docx.enum.text import WD_ALIGN_PARAGRAPH
 from django.db import connection
 from django.utils import timezone
 from rest_framework import status
@@ -170,6 +171,25 @@ class TestBoletaCualitativaDocx:
 
             contenido = b''.join(response.streaming_content)
             doc = docx.Document(io.BytesIO(contenido))
+            datos_inst = reports_docx._datos_institucionales()
+            membrete_esperado = [
+                'República Bolivariana De Venezuela',
+                'Ministerio Del Poder Popular Para La Educación',
+                datos_inst['nombre_institucion'],
+                f"Dirección: {datos_inst['direccion']}",
+                f"Correo: {datos_inst['correo']}",
+                f"Cod. Dea {datos_inst['cod_dea']}",
+                f"{datos_inst['municipio']}-{datos_inst['parroquia']}",
+            ]
+            assert [p.text for p in doc.paragraphs[:7]] == membrete_esperado  # nosec B101
+            assert all(
+                p.alignment == WD_ALIGN_PARAGRAPH.CENTER
+                and p.paragraph_format.space_before.pt == 0
+                and p.paragraph_format.space_after.pt == 1
+                and p.runs[0].font.size.pt == 10
+                for p in doc.paragraphs[:7]
+            )  # nosec B101
+            assert doc.paragraphs[7]._p.xpath('./w:r/w:drawing')  # nosec B101
             texto_completo = '\n'.join(
                 [p.text for p in doc.paragraphs]
                 + [
@@ -279,6 +299,7 @@ class TestBoletaCualitativaDocx:
                     for shape in doc.inline_shapes
                 }
                 assert reports_docx._ESCUDO_PATH.read_bytes() in embedded_images  # nosec B101
+                assert round(doc.inline_shapes[0].width.cm, 2) == 1.7  # nosec B101
 
     def test_descarga_boleta_docx_con_campos_legacy_nulos_no_falla(
         self, api_client, admin_user, tablas_academicas_boleta
