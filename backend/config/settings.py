@@ -72,6 +72,8 @@ INSTALLED_APPS = [
     'apps.academico.apps.AcademicoConfig',
 ]
 
+SILENCED_SYSTEM_CHECKS = ['models.W037']
+
 MIDDLEWARE = [
     'corsheaders.middleware.CorsMiddleware',
     'django.middleware.security.SecurityMiddleware',

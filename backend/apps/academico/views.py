@@ -125,7 +125,11 @@ class EstadisticasDashboardAPIView(APIView):
 
 @swagger_auto_schema(tags=['Alumnos'])
 class AlumnosViewSet(viewsets.ModelViewSet):
-    queryset = Alumnos.objects.all()
+    queryset = Alumnos.objects.all().order_by(
+        'primer_apellido',
+        'primer_nombre',
+        'id_alumno',
+    )
     serializer_class = AlumnosSerializer
     permission_classes = [EsProfesorOAdmin]
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
@@ -385,7 +389,9 @@ class AlumnosViewSet(viewsets.ModelViewSet):
 
 @swagger_auto_schema(tags=['Grupos Académicos'])
 class GruposAcademicosViewSet(viewsets.ModelViewSet):
-    queryset = GruposAcademicos.objects.select_related('periodo', 'grado', 'seccion', 'turno', 'profesor_director')
+    queryset = GruposAcademicos.objects.select_related(
+        'periodo', 'grado', 'seccion', 'turno', 'profesor_director'
+    ).order_by('grado__nombre_grado', 'seccion__nombre_seccion', 'id_grupo')
     serializer_class = GruposAcademicosSerializer
     permission_classes = [EsAdministrador]
     filterset_fields = ['periodo', 'grado', 'seccion', 'turno', 'profesor_director']

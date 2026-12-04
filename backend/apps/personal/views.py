@@ -21,7 +21,9 @@ from apps.academico.permissions import EsAdministrador
 
 @swagger_auto_schema(tags=['Personal'])
 class PersonalViewSet(viewsets.ModelViewSet):
-    queryset = Profesores.objects.select_related('id_usuario').prefetch_related('hijos')
+    queryset = Profesores.objects.select_related('id_usuario').prefetch_related(
+        'hijos'
+    ).order_by('primer_apellido', 'primer_nombre', 'id_profesor')
     serializer_class = ProfesoresSerializer
     permission_classes = [EsAdministrador]
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
