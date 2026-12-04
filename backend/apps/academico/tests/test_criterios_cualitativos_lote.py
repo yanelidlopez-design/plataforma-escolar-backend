@@ -110,6 +110,48 @@ def tabla_aprendizaje_criterio(tablas_legacy, tablas_grupos):
             if campo.column not in columnas_existentes:
                 schema_editor.add_field(modelo, campo)
                 campos_agregados.append(campo)
+
+        if connection.vendor == 'sqlite':
+            with connection.cursor() as cursor:
+                restricciones = connection.introspection.get_constraints(
+                    cursor,
+                    modelo._meta.db_table,
+                )
+            unique_correcto = any(
+                restriccion.get('unique')
+                and restriccion.get('columns')
+                == ['id_alumno', 'id_periodo', 'orden']
+                for restriccion in restricciones.values()
+            )
+            if not unique_correcto:
+                tabla = schema_editor.quote_name(modelo._meta.db_table)
+                temporal = schema_editor.quote_name(
+                    'aprendizaje_alcanzado__criterio_tmp',
+                )
+                schema_editor.execute(
+                    f'CREATE TABLE {temporal} ('
+                    '"id" integer NOT NULL PRIMARY KEY AUTOINCREMENT, '
+                    '"id_alumno" integer NOT NULL, '
+                    '"id_periodo" integer NOT NULL, '
+                    '"id_criterio" integer NULL, '
+                    '"texto" text NOT NULL, '
+                    '"sugerencias" text NULL, '
+                    '"indicador" varchar(2) NOT NULL DEFAULT \'\', '
+                    '"orden" integer NOT NULL DEFAULT 0, '
+                    'UNIQUE ("id_alumno", "id_periodo", "orden"))'
+                )
+                schema_editor.execute(
+                    f'INSERT INTO {temporal} '
+                    '("id", "id_alumno", "id_periodo", "id_criterio", '
+                    '"texto", "sugerencias", "indicador", "orden") '
+                    f'SELECT "id", "id_alumno", "id_periodo", "id_criterio", '
+                    f'"texto", "sugerencias", "indicador", "orden" FROM {tabla}'
+                )
+                schema_editor.execute(f'DROP TABLE {tabla}')
+                schema_editor.execute(
+                    f'ALTER TABLE {temporal} RENAME TO '
+                    f'{schema_editor.quote_name(modelo._meta.db_table)}'
+                )
     yield
     # Teardown: remover los campos que agregamos (en orden inverso, best-effort)
     with connection.schema_editor() as schema_editor:

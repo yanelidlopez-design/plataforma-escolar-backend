@@ -16,6 +16,7 @@ import docx
 import pytest
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APIClient
@@ -55,6 +56,66 @@ def admin_user(tablas_legacy):
         rol='admin',
         activo=True,
     )
+
+
+@pytest.fixture
+def crear_grupo_boleta_lote(tablas_legacy, tablas_academicas_boleta):
+    def crear_grupo(nombre_nivel='Primaria'):
+        nivel = NivelesEducativos.objects.create(nombre_nivel=nombre_nivel)
+        turno = Turnos.objects.create(nombre_turno='Mañana')
+        grado = GradosAcademicos.objects.create(
+            nombre_grado='Segundo Grado',
+            id_nivel=nivel,
+            orden=2,
+        )
+        seccion = Secciones.objects.create(nombre_seccion='B')
+        periodo_escolar = PeriodosAcademicos.objects.create(
+            codigo_periodo=f'2025-2026-BOLETA-{nombre_nivel}',
+            nombre_periodo='Año Escolar 2025-2026',
+            fecha_inicio=date(2025, 9, 15),
+            fecha_fin=date(2026, 7, 15),
+            activo=True,
+        )
+        grupo = GruposAcademicos.objects.create(
+            grado=grado,
+            seccion=seccion,
+            turno=turno,
+            periodo=periodo_escolar,
+            nivel=nivel,
+        )
+        periodo_calificacion = PeriodoCalificacion.objects.create(
+            numero_periodo=2,
+            fecha_limite=timezone.now() + timedelta(days=30),
+            activo_manual=True,
+        )
+        return {
+            'grado': grado,
+            'grupo': grupo,
+            'periodo_escolar': periodo_escolar,
+            'periodo_calificacion': periodo_calificacion,
+            'seccion': seccion,
+        }
+
+    return crear_grupo
+
+
+def crear_alumno_inscrito(grupo, sufijo, nombre):
+    alumno = Alumnos.objects.create(
+        primer_nombre=nombre,
+        primer_apellido='Estudiante',
+        cedula_escolar=f'CE-LOTE-{sufijo}',
+        numero_documento_identidad=f'V-LOTE-{sufijo}',
+        fecha_nacimiento=date(2017, 3, 14),
+        genero='F',
+        fecha_inscripcion_inicial=date(2025, 9, 16),
+    )
+    Inscripciones.objects.create(
+        alumno=alumno,
+        grupo=grupo,
+        fecha_inscripcion=timezone.now(),
+        estado_inscripcion='Activa',
+    )
+    return alumno
 
 
 @pytest.fixture
@@ -402,3 +463,185 @@ class TestBoletaCualitativaDocx:
         doc = docx.Document(buf)
         xml_texto = doc._element.xml
         assert 'w:type="page"' in xml_texto  # nosec B101
+
+
+@pytest.mark.django_db
+class TestBoletasDescriptivasLote:
+    endpoint = '/api/academico/boletas-descriptivas/lote/'
+
+    def _params(self, datos, lapso=2):
+        return {
+            'grado': datos['grado'].pk,
+            'seccion': datos['seccion'].pk,
+            'periodo': datos['periodo_escolar'].pk,
+            'lapso': lapso,
+        }
+
+    def _agregar_criterio_evaluado(self, datos, alumno, indicador='PL'):
+        criterio = CriterioEvaluacion.objects.create(
+            grupo=datos['grupo'],
+            materia_nombre='Lengua',
+            descripcion_criterio='Comprende textos apropiados a su grado.',
+        )
+        CriterioPeriodo.objects.create(
+            criterio=criterio,
+            periodo=datos['periodo_calificacion'],
+        )
+        EvaluacionLapsoCriterio.objects.create(
+            alumno=alumno,
+            criterio=criterio,
+            periodo=datos['periodo_calificacion'],
+            indicador=indicador,
+            sugerencias='Continúa fortaleciendo la lectura.',
+        )
+        return criterio
+
+    def test_descarga_lote_docx_con_multiples_alumnos_y_saltos(
+        self, api_client, admin_user, crear_grupo_boleta_lote
+    ):
+        datos = crear_grupo_boleta_lote()
+        alumnos = [
+            crear_alumno_inscrito(datos['grupo'], 1, 'Ana'),
+            crear_alumno_inscrito(datos['grupo'], 2, 'Luis'),
+        ]
+        criterio = CriterioEvaluacion.objects.create(
+            grupo=datos['grupo'],
+            materia_nombre='Lengua',
+            descripcion_criterio='Comprende textos apropiados a su grado.',
+        )
+        CriterioPeriodo.objects.create(
+            criterio=criterio,
+            periodo=datos['periodo_calificacion'],
+        )
+        for alumno, indicador in zip(alumnos, ('PL', 'L')):
+            EvaluacionLapsoCriterio.objects.create(
+                alumno=alumno,
+                criterio=criterio,
+                periodo=datos['periodo_calificacion'],
+                indicador=indicador,
+                sugerencias='Continúa fortaleciendo la lectura.',
+            )
+
+        api_client.force_authenticate(user=admin_user)
+        response = api_client.get(self.endpoint, self._params(datos))
+
+        assert response.status_code == status.HTTP_200_OK  # nosec B101
+        assert response['Content-Type'] == (
+            'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+        )  # nosec B101
+        assert response['Content-Disposition'] == (
+            'attachment; filename="Boletas_Descriptivas_Segundo_Grado_B_Lapso2.docx"'
+        )  # nosec B101
+
+        contenido = b''.join(response.streaming_content)
+        doc = docx.Document(io.BytesIO(contenido))
+        texto = '\n'.join(
+            [parrafo.text for parrafo in doc.paragraphs]
+            + [
+                celda.text
+                for tabla in doc.tables
+                for fila in tabla.rows
+                for celda in fila.cells
+            ]
+        )
+        assert 'Ana Estudiante' in texto  # nosec B101
+        assert 'Luis Estudiante' in texto  # nosec B101
+        assert 'Comprende textos apropiados a su grado.' in texto  # nosec B101
+        assert 'Continúa fortaleciendo la lectura.' in texto  # nosec B101
+        assert sum(
+            parrafo.text == 'República Bolivariana De Venezuela'
+            for parrafo in doc.paragraphs
+        ) == 2  # nosec B101
+        assert doc._element.xml.count('w:type="page"') == 1  # nosec B101
+        if reports_docx._ESCUDO_PATH.is_file():
+            assert len(doc.inline_shapes) == 2  # nosec B101
+            escudos = {
+                doc.part.related_parts[
+                    shape._inline.graphic.graphicData.pic.blipFill.blip.embed
+                ].blob
+                for shape in doc.inline_shapes
+            }
+            assert reports_docx._ESCUDO_PATH.read_bytes() in escudos  # nosec B101
+
+    def test_requiere_autenticacion_y_permiso_administrativo(
+        self, api_client, tablas_legacy
+    ):
+        response = api_client.get(self.endpoint)
+        assert response.status_code == status.HTTP_401_UNAUTHORIZED  # nosec B101
+
+        docente = Usuarios.objects.create(
+            nombre_usuario='docente_boleta_lote',
+            clave_hash='pbkdf2_sha256$260000$test$testhash',
+            email='docente_boleta_lote@test.com',
+            rol='profesor',
+            activo=True,
+        )
+        api_client.force_authenticate(user=docente)
+        response = api_client.get(self.endpoint)
+        assert response.status_code == status.HTTP_403_FORBIDDEN  # nosec B101
+
+    def test_rechaza_lapso_ausente_o_fuera_de_rango(
+        self, api_client, admin_user, crear_grupo_boleta_lote
+    ):
+        datos = crear_grupo_boleta_lote()
+        api_client.force_authenticate(user=admin_user)
+
+        params = self._params(datos)
+        params.pop('lapso')
+        response = api_client.get(self.endpoint, params)
+        assert response.status_code == status.HTTP_400_BAD_REQUEST  # nosec B101
+
+        response = api_client.get(self.endpoint, self._params(datos, lapso=4))
+        assert response.status_code == status.HTTP_400_BAD_REQUEST  # nosec B101
+
+    def test_rechaza_nivel_preescolar(
+        self, api_client, admin_user, crear_grupo_boleta_lote
+    ):
+        datos = crear_grupo_boleta_lote('Preescolar')
+        api_client.force_authenticate(user=admin_user)
+
+        response = api_client.get(self.endpoint, self._params(datos))
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST  # nosec B101
+        assert 'preescolar' in response.data['error'].lower()  # nosec B101
+
+    def test_sin_estudiantes_activos_retorna_404(
+        self, api_client, admin_user, crear_grupo_boleta_lote
+    ):
+        datos = crear_grupo_boleta_lote()
+        api_client.force_authenticate(user=admin_user)
+
+        response = api_client.get(self.endpoint, self._params(datos))
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND  # nosec B101
+        assert response.data['error'] == (
+            'No se encontraron estudiantes inscritos en el grado y sección seleccionados'
+        )  # nosec B101
+
+    def test_consultas_de_lote_no_crecen_por_cada_alumno(
+        self, api_client, admin_user, crear_grupo_boleta_lote
+    ):
+        datos = crear_grupo_boleta_lote()
+        alumnos = [
+            crear_alumno_inscrito(datos['grupo'], indice, f'Estudiante{indice}')
+            for indice in range(1, 21)
+        ]
+        for alumno in alumnos:
+            self._agregar_criterio_evaluado(datos, alumno)
+
+        Inscripciones.objects.exclude(alumno=alumnos[0]).update(
+            estado_inscripcion='Inactiva',
+        )
+        api_client.force_authenticate(user=admin_user)
+
+        with CaptureQueriesContext(connection) as consultas_un_alumno:
+            response = api_client.get(self.endpoint, self._params(datos))
+        assert response.status_code == status.HTTP_200_OK  # nosec B101
+
+        Inscripciones.objects.filter(alumno__in=alumnos).update(
+            estado_inscripcion='Activa',
+        )
+        with CaptureQueriesContext(connection) as consultas_veinte_alumnos:
+            response = api_client.get(self.endpoint, self._params(datos))
+        assert response.status_code == status.HTTP_200_OK  # nosec B101
+        assert len(consultas_veinte_alumnos) <= len(consultas_un_alumno) + 1  # nosec B101

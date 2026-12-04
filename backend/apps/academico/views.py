@@ -1,3 +1,9 @@
+from collections import defaultdict
+from datetime import date
+import logging
+import secrets
+from types import SimpleNamespace
+
 from rest_framework import viewsets, filters, status, permissions, exceptions
 from rest_framework.generics import ListCreateAPIView, RetrieveUpdateDestroyAPIView
 from rest_framework.decorators import action, api_view, permission_classes
@@ -9,12 +15,10 @@ from django.http import HttpResponse, FileResponse
 from django.shortcuts import render
 from django.conf import settings
 from django.utils import timezone
+from django.utils.text import get_valid_filename
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
-from django.db.models import ProtectedError, Prefetch
-import logging
-import secrets
-from datetime import date
+from django.db.models import ProtectedError, Prefetch, Q
 from .models import (
     Alumnos, GruposAcademicos, Inscripciones, Calificaciones, Asistencias,
     PeriodoInscripcion, PeriodoCalificacion, CriterioEvaluacion,
@@ -55,7 +59,10 @@ from .reports_boleta import (
     generar_excel_boleta_cualitativa,
     generar_pdf_boleta_cualitativa,
 )
-from .reports_docx import generar_docx_boleta_cualitativa
+from .reports_docx import (
+    generar_docx_boleta_cualitativa,
+    generar_docx_boletas_lote,
+)
 from .services.inscripcion_service import generar_comprobante_inscripcion
 from .services.webhook_service import procesar_alumno_webhook, procesar_inscripcion_webhook
 from .services.asistencias_service import AsistenciasService
@@ -78,7 +85,12 @@ from .services.reportes_service import (
     ReporteError,
 )
 from .tasks import encolar_exportacion, leer_estado_reporte, ruta_archivo_reporte
-from apps.core.models import ConfiguracionPlantel, GradosAcademicos, Secciones
+from apps.core.models import (
+    ConfiguracionPlantel,
+    GradosAcademicos,
+    PeriodosAcademicos,
+    Secciones,
+)
 from apps.core.serializers import GradosAcademicosSerializer, SeccionesSerializer
 from apps.personal.models import Profesores
 
@@ -2747,3 +2759,259 @@ class ExportarConstanciasLoteAPIView(APIView):
                 {'success': False, 'error': exc.message},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
+
+
+class ExportarBoletasDescriptivasLoteAPIView(APIView):
+    permission_classes = [permissions.IsAuthenticated, EsAdministrador]
+
+    def get(self, request, *args, **kwargs):
+        grado_id = request.query_params.get('grado')
+        seccion_id = request.query_params.get('seccion')
+        lapso_raw = request.query_params.get('lapso')
+        periodo_id = request.query_params.get('periodo')
+
+        if not grado_id or not seccion_id or not lapso_raw:
+            return Response(
+                {'success': False, 'error': 'grado, seccion y lapso son requeridos.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            grado_id = int(grado_id)
+            seccion_id = int(seccion_id)
+            lapso = int(lapso_raw)
+        except (TypeError, ValueError):
+            return Response(
+                {'success': False, 'error': 'grado, seccion y lapso deben ser valores válidos.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if lapso not in (1, 2, 3):
+            return Response(
+                {'success': False, 'error': 'El lapso debe ser 1, 2 o 3.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            if periodo_id:
+                try:
+                    periodo_escolar = PeriodosAcademicos.objects.get(pk=int(periodo_id))
+                except (TypeError, ValueError):
+                    return Response(
+                        {'success': False, 'error': 'El período escolar seleccionado no es válido.'},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                except PeriodosAcademicos.DoesNotExist:
+                    return Response(
+                        {'success': False, 'error': 'Período escolar no encontrado.'},
+                        status=status.HTTP_404_NOT_FOUND,
+                    )
+            else:
+                periodo_escolar = PeriodosAcademicos.objects.filter(
+                    activo=True,
+                ).order_by('-fecha_inicio').first()
+                if periodo_escolar is None:
+                    return Response(
+                        {'success': False, 'error': 'No hay un período escolar activo.'},
+                        status=status.HTTP_404_NOT_FOUND,
+                    )
+
+            grupo = GruposAcademicos.objects.select_related(
+                'grado__id_nivel',
+                'nivel',
+                'seccion',
+                'periodo',
+                'profesor_director',
+            ).filter(
+                grado_id=grado_id,
+                seccion_id=seccion_id,
+                periodo_id=periodo_escolar.pk,
+            ).first()
+            if grupo is None:
+                return Response(
+                    {'success': False, 'error': 'No existe un grupo para el grado, sección y período seleccionados.'},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+
+            nombres_nivel = (
+                getattr(getattr(grupo, 'nivel', None), 'nombre_nivel', ''),
+                getattr(
+                    getattr(grupo.grado, 'id_nivel', None),
+                    'nombre_nivel',
+                    '',
+                ),
+                getattr(grupo.grado, 'nombre_grado', ''),
+            )
+            if any(
+                'inicial' in nombre.casefold() or 'preescolar' in nombre.casefold()
+                for nombre in nombres_nivel
+            ):
+                return Response(
+                    {
+                        'success': False,
+                        'error': 'Las boletas descriptivas cualitativas solo están disponibles para Educación Primaria; Inicial/Preescolar no es evaluable en este formato.',
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            try:
+                periodo_calificacion = PeriodoCalificacion.objects.get(
+                    numero_periodo=lapso,
+                )
+            except PeriodoCalificacion.DoesNotExist:
+                return Response(
+                    {'success': False, 'error': f'No está configurado el lapso {lapso}.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            inscripciones = list(
+                Inscripciones.objects.filter(
+                    grupo=grupo,
+                    estado_inscripcion='Activa',
+                ).select_related(
+                    'alumno__id_profesor_encargado',
+                    'alumno__representantes_vinculados__representante',
+                ).order_by(
+                    'alumno__primer_apellido',
+                    'alumno__primer_nombre',
+                    'alumno_id',
+                )
+            )
+            alumnos_unicos = {}
+            for inscripcion in inscripciones:
+                alumnos_unicos.setdefault(inscripcion.alumno_id, inscripcion)
+            inscripciones = list(alumnos_unicos.values())
+            if not inscripciones:
+                return Response(
+                    {
+                        'success': False,
+                        'error': 'No se encontraron estudiantes inscritos en el grado y sección seleccionados',
+                    },
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+
+            alumno_ids = list(alumnos_unicos)
+            criterios = list(
+                CriterioPeriodo.objects.filter(
+                    periodo=periodo_calificacion,
+                    criterio__grupo=grupo,
+                ).select_related('criterio').order_by(
+                    'criterio__materia_nombre',
+                    'criterio_id',
+                )
+            )
+            evaluaciones_por_alumno = defaultdict(list)
+            for evaluacion in EvaluacionLapsoCriterio.objects.filter(
+                alumno_id__in=alumno_ids,
+                periodo=periodo_calificacion,
+                criterio__grupo=grupo,
+            ).select_related('criterio').order_by('alumno_id', 'criterio_id'):
+                evaluaciones_por_alumno[evaluacion.alumno_id].append(evaluacion)
+
+            aprendizajes_por_alumno = defaultdict(list)
+            aprendizajes = AprendizajeAlcanzado.objects.filter(
+                alumno_id__in=alumno_ids,
+                periodo=periodo_calificacion,
+            ).filter(
+                Q(criterio__grupo=grupo) | Q(criterio__isnull=True)
+            ).select_related('criterio').order_by('alumno_id', 'orden', 'id')
+            for aprendizaje in aprendizajes:
+                aprendizajes_por_alumno[aprendizaje.alumno_id].append({
+                    'texto': aprendizaje.texto,
+                    'sugerencias': aprendizaje.sugerencias,
+                    'indicador': aprendizaje.indicador,
+                    'orden': aprendizaje.orden,
+                    'criterio_id': aprendizaje.criterio_id,
+                    'criterio_nombre': (
+                        aprendizaje.criterio.descripcion_criterio
+                        if aprendizaje.criterio_id and aprendizaje.criterio
+                        else ''
+                    ),
+                })
+
+            items = []
+            for inscripcion in inscripciones:
+                alumno = inscripcion.alumno
+                evaluaciones_por_criterio = {
+                    evaluacion.criterio_id: evaluacion
+                    for evaluacion in evaluaciones_por_alumno[alumno.pk]
+                }
+                evaluaciones = []
+                for registro in criterios:
+                    criterio = registro.criterio
+                    evaluaciones.append(
+                        evaluaciones_por_criterio.pop(
+                            criterio.pk,
+                            SimpleNamespace(
+                                criterio=criterio,
+                                criterio_id=criterio.pk,
+                                indicador='',
+                                sugerencias='',
+                            ),
+                        )
+                    )
+                evaluaciones.extend(evaluaciones_por_criterio.values())
+
+                docente = grupo.profesor_director or alumno.id_profesor_encargado
+                representante_nombre = ''
+                try:
+                    vinculo = alumno.representantes_vinculados
+                except Alumnos.representantes_vinculados.RelatedObjectDoesNotExist:
+                    vinculo = None
+                if vinculo and vinculo.es_principal and vinculo.representante:
+                    representante = vinculo.representante
+                    representante_nombre = ' '.join(filter(None, (
+                        representante.primer_nombre,
+                        representante.segundo_nombre,
+                        representante.primer_apellido,
+                        representante.segundo_apellido,
+                    ))).strip()
+
+                datos_grupo = {
+                    'grado': grupo.grado.nombre_grado,
+                    'seccion': grupo.seccion.nombre_seccion,
+                    'docente': ' '.join(filter(None, (
+                        getattr(docente, 'primer_nombre', None),
+                        getattr(docente, 'segundo_nombre', None),
+                        getattr(docente, 'primer_apellido', None),
+                        getattr(docente, 'segundo_apellido', None),
+                    ))).strip(),
+                    'proyecto_aprendizaje': getattr(grupo, 'observaciones', '') or '',
+                    'periodo_escolar': periodo_escolar.nombre_periodo,
+                    'representante': representante_nombre,
+                }
+                items.append((
+                    alumno,
+                    periodo_calificacion,
+                    evaluaciones,
+                    datos_grupo,
+                    aprendizajes_por_alumno[alumno.pk],
+                ))
+
+            grado_archivo = get_valid_filename(grupo.grado.nombre_grado)
+            seccion_archivo = get_valid_filename(grupo.seccion.nombre_seccion)
+            filename = (
+                f'Boletas_Descriptivas_{grado_archivo}_{seccion_archivo}_'
+                f'Lapso{lapso}.docx'
+            )
+            docx_buffer, filename = generar_docx_boletas_lote(
+                items,
+                filename=filename,
+            )
+        except Exception as exc:
+            logger.error(
+                'Error generando lote de boletas descriptivas: %s',
+                exc,
+                exc_info=True,
+            )
+            return Response(
+                {'success': False, 'error': 'No se pudo generar el lote de boletas descriptivas en Word.'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+        response = FileResponse(
+            docx_buffer,
+            content_type='application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        )
+        response['Content-Disposition'] = f'attachment; filename="{filename}"'
+        return response

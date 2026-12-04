@@ -3,6 +3,7 @@ import { BarChart3, FileDown, Mail, GraduationCap } from 'lucide-react';
 import axiosInstance from '../api/axiosInstance';
 import { exportarEstadisticaMensualPDF } from '../api/asistencias';
 import { exportarConstanciasLoteDOCX } from '../api/prosecucion';
+import { exportarBoletasDescriptivasLoteDOCX } from '../api/reportes';
 import { downloadFile } from '../utils/downloadFile';
 
 const mesActual = () => {
@@ -24,7 +25,9 @@ const obtenerRangoCorte = (mesReporte) => {
 
 export default function Reportes() {
   const [grados, setGrados] = useState([]);
+  const [niveles, setNiveles] = useState([]);
   const [secciones, setSecciones] = useState([]);
+  const [periodosEscolares, setPeriodosEscolares] = useState([]);
   const [filtros, setFiltros] = useState({
     mes: mesActual(),
     grado: '',
@@ -33,7 +36,15 @@ export default function Reportes() {
   const [cargandoCatalogos, setCargandoCatalogos] = useState(true);
   const [generando, setGenerando] = useState(false);
   const [generandoLote, setGenerandoLote] = useState(false);
+  const [generandoBoletasLote, setGenerandoBoletasLote] = useState(false);
   const [error, setError] = useState('');
+  const [errorBoletas, setErrorBoletas] = useState('');
+  const [filtrosBoletas, setFiltrosBoletas] = useState({
+    periodo: '',
+    grado: '',
+    seccion: '',
+    lapso: '',
+  });
   const [filtrosConstancia, setFiltrosConstancia] = useState({
     periodo: '',
     grado: '',
@@ -43,12 +54,25 @@ export default function Reportes() {
   useEffect(() => {
     const cargarCatalogos = async () => {
       try {
-        const [gradosResp, seccionesResp] = await Promise.all([
+        const [gradosResp, seccionesResp, nivelesResp, periodosResp] = await Promise.all([
           axiosInstance.get('/core/grados/'),
           axiosInstance.get('/core/secciones/'),
+          axiosInstance.get('/core/niveles/'),
+          axiosInstance.get('/core/periodos/'),
         ]);
         setGrados(gradosResp.data.results || gradosResp.data || []);
         setSecciones(seccionesResp.data.results || seccionesResp.data || []);
+        const nivelesCatalogo = nivelesResp.data.results || nivelesResp.data || [];
+        const periodosCatalogo = periodosResp.data.results || periodosResp.data || [];
+        setNiveles(nivelesCatalogo);
+        setPeriodosEscolares(periodosCatalogo);
+        const periodoActivo = periodosCatalogo.find((periodo) => periodo.activo);
+        if (periodoActivo) {
+          setFiltrosBoletas((actuales) => ({
+            ...actuales,
+            periodo: String(periodoActivo.id_periodo),
+          }));
+        }
       } catch (catalogError) {
         console.error('Error al cargar grados y secciones para reportes:', catalogError);
         setError('No se pudieron cargar los grados y secciones.');
@@ -59,6 +83,21 @@ export default function Reportes() {
 
     cargarCatalogos();
   }, []);
+
+  const nivelesPrimariaIds = new Set(
+    niveles
+      .filter((nivel) => /primaria/i.test(nivel.nombre_nivel || ''))
+      .map((nivel) => Number(nivel.id_nivel)),
+  );
+  const gradosPrimaria = grados.filter(
+    (grado) => nivelesPrimariaIds.has(Number(grado.id_nivel)),
+  );
+  const faltanFiltrosBoletas = (
+    !filtrosBoletas.periodo
+    || !filtrosBoletas.grado
+    || !filtrosBoletas.seccion
+    || !filtrosBoletas.lapso
+  );
 
   const handleGenerarEstadistica = async () => {
     if (!filtros.mes || !filtros.grado || !filtros.seccion) return;
@@ -144,6 +183,41 @@ export default function Reportes() {
       }
     } finally {
       setGenerandoLote(false);
+    }
+  };
+
+  const handleExportarBoletasLote = async () => {
+    if (faltanFiltrosBoletas) {
+      setErrorBoletas('Selecciona período escolar, grado, sección y lapso pedagógico.');
+      return;
+    }
+
+    setGenerandoBoletasLote(true);
+    setErrorBoletas('');
+    try {
+      const response = await exportarBoletasDescriptivasLoteDOCX(filtrosBoletas);
+      const gradoSeleccionado = gradosPrimaria.find(
+        (grado) => String(grado.id_grado) === filtrosBoletas.grado,
+      );
+      const seccionSeleccionada = secciones.find(
+        (seccion) => String(seccion.id_seccion) === filtrosBoletas.seccion,
+      );
+      const filename = `Boletas_Descriptivas_${gradoSeleccionado?.nombre_grado || 'Grado'}_${seccionSeleccionada?.nombre_seccion || 'Seccion'}_Lapso${filtrosBoletas.lapso}.docx`;
+      await downloadFile(response, filename);
+    } catch (reportError) {
+      console.error('Error al exportar boletas descriptivas en lote:', reportError);
+      let mensaje = reportError.message || 'No se pudieron exportar las boletas descriptivas.';
+      if (reportError.response?.data instanceof Blob) {
+        try {
+          const detalle = JSON.parse(await reportError.response.data.text());
+          mensaje = detalle.detail || detalle.error || mensaje;
+        } catch (parseError) {
+          console.error('No se pudo leer el error de exportación:', parseError);
+        }
+      }
+      setErrorBoletas(mensaje);
+    } finally {
+      setGenerandoBoletasLote(false);
     }
   };
 
@@ -340,6 +414,139 @@ export default function Reportes() {
             {error}
           </div>
         )}
+      </section>
+
+      <section className="rounded-xl border border-gray-200 bg-white p-6">
+        <div className="mb-5">
+          <h2 className="flex items-center gap-2 text-lg font-semibold text-gray-900">
+            <GraduationCap className="h-5 w-5 text-indigo-600" />
+            Boletas Descriptivas por Lote (Word)
+          </h2>
+          <p className="mt-1 text-sm text-gray-500">
+            Descarga un informe descriptivo en Word por cada estudiante activo del grupo seleccionado.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
+          <div>
+            <label htmlFor="boleta-periodo" className="mb-1 block text-xs font-medium text-gray-700">
+              Período Escolar
+            </label>
+            <select
+              id="boleta-periodo"
+              value={filtrosBoletas.periodo}
+              onChange={(event) => setFiltrosBoletas({
+                ...filtrosBoletas,
+                periodo: event.target.value,
+              })}
+              className="select-field"
+              disabled={cargandoCatalogos}
+            >
+              <option value="">Selecciona un período escolar</option>
+              {periodosEscolares.map((periodo) => (
+                <option key={periodo.id_periodo} value={periodo.id_periodo}>
+                  {periodo.nombre_periodo}{periodo.activo ? ' (Activo)' : ''}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="boleta-grado" className="mb-1 block text-xs font-medium text-gray-700">
+              Grado (Educación Primaria)
+            </label>
+            <select
+              id="boleta-grado"
+              value={filtrosBoletas.grado}
+              onChange={(event) => setFiltrosBoletas({
+                ...filtrosBoletas,
+                grado: event.target.value,
+                seccion: '',
+              })}
+              className="select-field"
+              disabled={cargandoCatalogos}
+            >
+              <option value="">Selecciona un grado</option>
+              {gradosPrimaria.map((grado) => (
+                <option key={grado.id_grado} value={grado.id_grado}>
+                  {grado.nombre_grado}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="boleta-seccion" className="mb-1 block text-xs font-medium text-gray-700">
+              Sección
+            </label>
+            <select
+              id="boleta-seccion"
+              value={filtrosBoletas.seccion}
+              onChange={(event) => setFiltrosBoletas({
+                ...filtrosBoletas,
+                seccion: event.target.value,
+              })}
+              className="select-field"
+              disabled={cargandoCatalogos}
+            >
+              <option value="">Selecciona una sección</option>
+              {secciones.map((seccion) => (
+                <option key={seccion.id_seccion} value={seccion.id_seccion}>
+                  {seccion.nombre_seccion}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="boleta-lapso" className="mb-1 block text-xs font-medium text-gray-700">
+              Lapso Pedagógico
+            </label>
+            <select
+              id="boleta-lapso"
+              value={filtrosBoletas.lapso}
+              onChange={(event) => setFiltrosBoletas({
+                ...filtrosBoletas,
+                lapso: event.target.value,
+              })}
+              className="select-field"
+              disabled={cargandoCatalogos}
+            >
+              <option value="">Selecciona un lapso</option>
+              <option value="1">1er Lapso</option>
+              <option value="2">2do Lapso</option>
+              <option value="3">3er Lapso</option>
+            </select>
+          </div>
+        </div>
+
+        {faltanFiltrosBoletas && !cargandoCatalogos && (
+          <p className="mt-3 text-sm text-gray-500" role="status">
+            Selecciona período escolar, grado, sección y lapso para habilitar la descarga.
+          </p>
+        )}
+
+        {errorBoletas && (
+          <div role="alert" className="mt-4 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+            {errorBoletas}
+          </div>
+        )}
+
+        <div className="mt-5 flex justify-end">
+          <button
+            type="button"
+            onClick={handleExportarBoletasLote}
+            disabled={
+              cargandoCatalogos
+              || generandoBoletasLote
+              || !filtrosBoletas.periodo
+              || !filtrosBoletas.grado
+              || !filtrosBoletas.seccion
+              || !filtrosBoletas.lapso
+            }
+            className="btn-primary flex w-full items-center justify-center gap-2 md:w-auto"
+          >
+            <FileDown className="h-4 w-4" />
+            {generandoBoletasLote ? 'Descargando...' : 'Descargar Boletas en Word (.docx)'}
+          </button>
+        </div>
       </section>
     </div>
   );

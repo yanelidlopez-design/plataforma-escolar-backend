@@ -821,13 +821,14 @@ def _agregar_cuerpo_boleta_cualitativa(
     evaluaciones,
     datos_grupo: Optional[dict] = None,
     aprendizajes_alcanzados=None,
+    datos_institucionales: Optional[dict] = None,
 ):
     """Genera el contenido completo del Informe Descriptivo de Educación Primaria.
 
     Usa tablas independientes con anchos fijos exactos (total 18.5 cm)
     para evitar desajustes de columnas en Word.
     """
-    datos_inst = _datos_institucionales()
+    datos_inst = datos_institucionales or _datos_institucionales()
     datos_grupo = datos_grupo or {}
 
     # ---------- Datos del lapso ----------
@@ -1284,7 +1285,10 @@ def generar_docx_boleta_cualitativa(
     return buffer
 
 
-def generar_docx_boletas_lote(items) -> Tuple[io.BytesIO, str]:
+def generar_docx_boletas_lote(
+    items,
+    filename='Boletas_Cualitativas_Lote.docx',
+) -> Tuple[io.BytesIO, str]:
     """
     Genera un único documento Word (.docx) con múltiples boletas cualitativas,
     insertando un salto de página entre estudiantes.
@@ -1292,6 +1296,7 @@ def generar_docx_boletas_lote(items) -> Tuple[io.BytesIO, str]:
     """
     doc = docx.Document()
     _configurar_documento_boleta(doc)
+    datos_inst = _datos_institucionales()
 
     lista = list(items)
     total = len(lista)
@@ -1303,11 +1308,11 @@ def generar_docx_boletas_lote(items) -> Tuple[io.BytesIO, str]:
             evaluaciones=evaluaciones,
             datos_grupo=datos_grupo,
             aprendizajes_alcanzados=aprendizajes,
+            datos_institucionales=datos_inst,
         )
         if idx < total - 1:
             doc.add_page_break()
 
-    filename = 'Boletas_Cualitativas_Lote.docx'
     buffer = io.BytesIO()
     doc.save(buffer)
     buffer.seek(0)
