@@ -61,6 +61,12 @@ class Profesores(models.Model):
         ('Sub-Director (Directivo)', 'Sub-Director (Directivo)'),
         ('Coordinador (Directivo)', 'Coordinador (Directivo)'),
     ]
+    ESTADO_CIVIL_CHOICES = [
+        ('Soltero', 'Soltero'),
+        ('Casado', 'Casado'),
+        ('Divorciado', 'Divorciado'),
+        ('Viudo', 'Viudo'),
+    ]
 
     id_profesor = models.AutoField(primary_key=True, db_column='id_profesor')
     id_usuario = models.OneToOneField(

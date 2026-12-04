@@ -5,6 +5,7 @@ from urllib.parse import urlencode
 from django.conf import settings
 from django.contrib.auth.tokens import PasswordResetTokenGenerator
 from django.core.mail import send_mail
+from django.db import DatabaseError, IntegrityError
 from django.shortcuts import redirect
 from django.utils import timezone
 from django.utils.encoding import force_bytes, force_str
@@ -25,6 +26,7 @@ from .models import (
     BuzonSoporte, CalificacionPublicaEnlace,
 )
 from apps.personal.models import RegistroPublicoPersonal, Profesores
+from apps.personal.services import PersonalService
 from apps.academico.models import (
     Alumnos, GruposAcademicos, Inscripciones, CriterioEvaluacion,
     CriterioPeriodo, EvaluacionLapsoCriterio, ConstanciaProsecucionFinal,
@@ -707,6 +709,10 @@ def registro_publico_personal_token(request, token=None):
         'Subdirector',
         'Coordinador',
     ]
+    cargo_opciones = [
+        {'value': value, 'label': label}
+        for value, label in Profesores.CARGO_CHOICES
+    ]
     return Response({
         'valido': True,
         'token_acceso': enlace.token_acceso,
@@ -716,6 +722,10 @@ def registro_publico_personal_token(request, token=None):
         'parroquia': parroquia,
         'cdce_estadal': cdce_estadal,
         'categorias_validas': categorias_validas,
+        'cargo_opciones': cargo_opciones,
+        'estado_civil_opciones': [
+            value for value, _label in Profesores.ESTADO_CIVIL_CHOICES
+        ],
     }, status=status.HTTP_200_OK)
 
 
@@ -726,26 +736,6 @@ def registro_publico_personal_token(request, token=None):
 @throttle_classes([PublicFormThrottle])
 def registro_publico_personal_registrar(request):
     """Endpoint público para registrar personal mediante token válido."""
-    serializer = RegistroPersonalCreateSerializer(data=request.data)
-    serializer.is_valid(raise_exception=True)
-    datos = serializer.validated_data
-    cedula = datos['cedula'].strip().upper()
-    primer_nombre = datos['primer_nombre'].strip().title()
-    segundo_nombre = (datos.get('segundo_nombre') or '').strip().title()
-    primer_apellido = datos['primer_apellido'].strip().title()
-    segundo_apellido = (datos.get('segundo_apellido') or '').strip().title()
-    telefono = (datos.get('telefono') or '').strip()
-    correo = (datos.get('correo') or '').strip().lower()
-    cargo = datos['cargo']
-    categoria = (datos.get('categoria') or '').strip().title()
-    if Profesores.objects.filter(cedula=cedula).exists():
-        return Response(
-            {
-                'detail': f'Ya existe un registro de personal con la cédula {cedula}.',
-                'cedula': cedula,
-            },
-            status=status.HTTP_400_BAD_REQUEST,
-        )
     token_valor = request.query_params.get('token') or request.data.get('token')
     if not token_valor:
         return Response(
@@ -764,28 +754,100 @@ def registro_publico_personal_registrar(request):
             {'detail': 'El formulario de registro de personal se encuentra cerrado temporalmente.'},
             status=status.HTTP_404_NOT_FOUND,
         )
-    try:
-        Profesores.objects.create(
-            cedula=cedula,
-            primer_nombre=primer_nombre,
-            segundo_nombre=segundo_nombre or None,
-            primer_apellido=primer_apellido,
-            segundo_apellido=segundo_apellido or None,
-            telefono=telefono or None,
-            correo=correo or None,
-            cargo=cargo,
-            categoria=categoria or None,
-        )
-    except Exception as exc:
+
+    serializer = RegistroPersonalCreateSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    datos = dict(serializer.validated_data)
+    datos['cedula'] = datos['cedula'].strip().upper()
+    for campo in ('primer_nombre', 'segundo_nombre', 'primer_apellido', 'segundo_apellido'):
+        valor = (datos.get(campo) or '').strip()
+        datos[campo] = valor.title() if valor else None
+    for campo in (
+        'telefono', 'categoria', 'talla_zapato', 'talla_camisa', 'talla_pantalon',
+        'dependencia', 'titulo', 'especialidad', 'direccion',
+    ):
+        valor = (datos.get(campo) or '').strip()
+        datos[campo] = valor or None
+    for campo in ('codigo_cargo', 'codigo_dependencia'):
+        valor = (datos.get(campo) or '').strip()
+        datos[campo] = valor.upper() if valor else None
+    correo = (datos.get('correo') or '').strip().lower()
+    datos['correo'] = correo or None
+    for campo in ('fecha_nacimiento', 'fecha_ingreso_ministerio', 'fecha_ingreso_institucion', 'numero_hijos'):
+        datos.setdefault(campo, None)
+    estado_civil = (datos.get('estado_civil') or '').strip()
+    datos['estado_civil'] = estado_civil or None
+
+    hijos = datos.pop('hijos', [])
+    for hijo in hijos:
+        hijo['primer_nombre'] = hijo['primer_nombre'].strip().title()
+        segundo_nombre = (hijo.get('segundo_nombre') or '').strip()
+        hijo['segundo_nombre'] = segundo_nombre.title() if segundo_nombre else None
+    datos['hijos'] = hijos
+
+    cedula = datos['cedula']
+    if Profesores.objects.filter(cedula=cedula).exists():
         return Response(
-            {'detail': f'Error al guardar el registro: {str(exc)}'},
+            {
+                'detail': f'Ya existe un registro de personal con la cédula {cedula}.',
+                'cedula': cedula,
+            },
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    try:
+        personal = PersonalService.crear_personal_con_usuario(datos, correo)
+    except IntegrityError:
+        if Profesores.objects.filter(cedula=cedula).exists():
+            return Response(
+                {
+                    'detail': f'Ya existe un registro de personal con la cédula {cedula}.',
+                    'cedula': cedula,
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        logger.exception('Error de integridad al registrar personal vía enlace público.')
+        return Response(
+            {'detail': 'No se pudo guardar el registro de personal. Intente nuevamente.'},
             status=status.HTTP_500_INTERNAL_SERVER_ERROR,
         )
+    except DatabaseError:
+        logger.exception('Error de base de datos al registrar personal vía enlace público.')
+        return Response(
+            {'detail': 'No se pudo guardar el registro de personal. Intente nuevamente.'},
+            status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        )
+
+    campos_confirmacion = (
+        'cedula', 'primer_nombre', 'segundo_nombre', 'primer_apellido', 'segundo_apellido',
+        'telefono', 'correo', 'cargo', 'codigo_cargo', 'categoria', 'fecha_nacimiento',
+        'talla_zapato', 'talla_camisa', 'talla_pantalon', 'estado_civil', 'numero_hijos',
+        'dependencia', 'codigo_dependencia', 'titulo', 'especialidad',
+        'fecha_ingreso_ministerio', 'fecha_ingreso_institucion', 'direccion',
+    )
+    datos_confirmacion = {
+        campo: getattr(personal, campo)
+        for campo in campos_confirmacion
+    }
+    datos_confirmacion['edad'] = personal.edad
+    datos_confirmacion['tiempo_servicio'] = personal.tiempo_servicio
+    datos_confirmacion['hijos'] = list(
+        personal.hijos.values('primer_nombre', 'segundo_nombre', 'edad')
+    )
+    nombre_completo = ' '.join(
+        valor for valor in (
+            personal.primer_nombre,
+            personal.segundo_nombre,
+            personal.primer_apellido,
+            personal.segundo_apellido,
+        ) if valor
+    )
     return Response({
         'detail': 'Registro de personal guardado correctamente.',
-        'cedula': cedula,
-        'nombre_completo': f'{primer_nombre} {segundo_nombre} {primer_apellido} {segundo_apellido}'.strip(),
-        'cargo': cargo,
+        'cedula': personal.cedula,
+        'nombre_completo': nombre_completo,
+        'cargo': personal.cargo,
+        'datos': datos_confirmacion,
     }, status=status.HTTP_201_CREATED)
 
 

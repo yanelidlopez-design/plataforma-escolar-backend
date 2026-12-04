@@ -206,6 +206,43 @@ class RegistroPublicoPersonalTokenSerializer(serializers.Serializer):
     parroquia = serializers.CharField(allow_null=True, allow_blank=True)
     cdce_estadal = serializers.CharField(allow_null=True, allow_blank=True)
     categorias_validas = serializers.ListField(child=serializers.CharField())
+    cargo_opciones = serializers.ListField(child=serializers.DictField())
+    estado_civil_opciones = serializers.ListField(child=serializers.CharField())
+
+
+class RegistroPublicoHijoSerializer(serializers.Serializer):
+    """Datos de hijos asociados, como en la ficha administrativa de Personal."""
+
+    primer_nombre = serializers.CharField(
+        max_length=100,
+        trim_whitespace=True,
+        error_messages={
+            'required': 'Indique el primer nombre del hijo.',
+            'blank': 'El primer nombre del hijo no puede estar vacío.',
+        },
+    )
+    segundo_nombre = serializers.CharField(
+        max_length=100, trim_whitespace=True, required=False, allow_blank=True, allow_null=True,
+    )
+    edad = serializers.IntegerField(
+        min_value=0,
+        max_value=120,
+        error_messages={'required': 'Indique la edad del hijo.'},
+    )
+
+
+class FechaOpcionalField(serializers.DateField):
+    def run_validation(self, data=serializers.empty):
+        if data == '':
+            return None
+        return super().run_validation(data)
+
+
+class EnteroOpcionalField(serializers.IntegerField):
+    def run_validation(self, data=serializers.empty):
+        if data == '':
+            return None
+        return super().run_validation(data)
 
 
 class RegistroPersonalCreateSerializer(serializers.Serializer):
@@ -213,13 +250,79 @@ class RegistroPersonalCreateSerializer(serializers.Serializer):
 
     cedula = serializers.CharField(max_length=20, trim_whitespace=True)
     primer_nombre = serializers.CharField(max_length=100, trim_whitespace=True)
-    segundo_nombre = serializers.CharField(max_length=100, trim_whitespace=True, required=False, allow_blank=True)
+    segundo_nombre = serializers.CharField(
+        max_length=100, trim_whitespace=True, required=False, allow_blank=True, allow_null=True,
+    )
     primer_apellido = serializers.CharField(max_length=100, trim_whitespace=True)
-    segundo_apellido = serializers.CharField(max_length=100, trim_whitespace=True, required=False, allow_blank=True)
-    telefono = serializers.CharField(max_length=20, trim_whitespace=True, required=False, allow_blank=True)
-    correo = serializers.EmailField(max_length=200, trim_whitespace=True, required=False, allow_blank=True)
+    segundo_apellido = serializers.CharField(
+        max_length=100, trim_whitespace=True, required=False, allow_blank=True, allow_null=True,
+    )
+    telefono = serializers.CharField(
+        max_length=20, trim_whitespace=True, required=False, allow_blank=True, allow_null=True,
+    )
+    correo = serializers.EmailField(
+        max_length=200, trim_whitespace=True, required=False, allow_blank=True, allow_null=True,
+    )
     cargo = serializers.ChoiceField(choices=Profesores.CARGO_CHOICES)
-    categoria = serializers.CharField(max_length=50, trim_whitespace=True, required=False, allow_blank=True)
+    codigo_cargo = serializers.CharField(
+        max_length=50, trim_whitespace=True, required=False, allow_blank=True, allow_null=True,
+    )
+    categoria = serializers.CharField(
+        max_length=50, trim_whitespace=True, required=False, allow_blank=True, allow_null=True,
+    )
+    fecha_nacimiento = FechaOpcionalField(required=False, allow_null=True)
+    talla_zapato = serializers.CharField(
+        max_length=20, trim_whitespace=True, required=False, allow_blank=True, allow_null=True,
+    )
+    talla_camisa = serializers.CharField(
+        max_length=20, trim_whitespace=True, required=False, allow_blank=True, allow_null=True,
+    )
+    talla_pantalon = serializers.CharField(
+        max_length=20, trim_whitespace=True, required=False, allow_blank=True, allow_null=True,
+    )
+    estado_civil = serializers.ChoiceField(
+        choices=Profesores.ESTADO_CIVIL_CHOICES,
+        required=False,
+        allow_blank=True,
+        allow_null=True,
+    )
+    numero_hijos = EnteroOpcionalField(
+        required=False,
+        allow_null=True,
+        min_value=0,
+        max_value=2147483647,
+    )
+    dependencia = serializers.CharField(
+        max_length=150, trim_whitespace=True, required=False, allow_blank=True, allow_null=True,
+    )
+    codigo_dependencia = serializers.CharField(
+        max_length=50, trim_whitespace=True, required=False, allow_blank=True, allow_null=True,
+    )
+    titulo = serializers.CharField(
+        max_length=200, trim_whitespace=True, required=False, allow_blank=True, allow_null=True,
+    )
+    especialidad = serializers.CharField(
+        max_length=200, trim_whitespace=True, required=False, allow_blank=True, allow_null=True,
+    )
+    fecha_ingreso_ministerio = FechaOpcionalField(required=False, allow_null=True)
+    fecha_ingreso_institucion = FechaOpcionalField(required=False, allow_null=True)
+    direccion = serializers.CharField(
+        trim_whitespace=True, required=False, allow_blank=True, allow_null=True,
+    )
+    hijos = RegistroPublicoHijoSerializer(many=True, required=False)
+
+    def validate(self, attrs):
+        hijos = attrs.get('hijos', [])
+        numero_hijos = attrs.get('numero_hijos')
+        if hijos and numero_hijos is None:
+            raise serializers.ValidationError({
+                'numero_hijos': 'Indique el número de hijos para guardar sus datos.',
+            })
+        if numero_hijos is not None and len(hijos) > numero_hijos:
+            raise serializers.ValidationError({
+                'hijos': 'No puede registrar más detalles que el número de hijos indicado.',
+            })
+        return attrs
 
 
 # ---------------------------------------------------------------------------

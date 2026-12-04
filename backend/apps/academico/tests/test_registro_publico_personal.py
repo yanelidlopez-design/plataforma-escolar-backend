@@ -107,6 +107,8 @@ class TestRegistroPublicoPersonalPublico:
         assert isinstance(data['categorias_validas'], list)
         assert 'Profesor / Docente' in data['categorias_validas']
         assert 'Obrero' in data['categorias_validas']
+        assert {'value': 'Profesor', 'label': 'Profesor'} in data['cargo_opciones']
+        assert data['estado_civil_opciones'] == ['Soltero', 'Casado', 'Divorciado', 'Viudo']
 
     def test_validar_token_inexistente(self, api_client, tablas_legacy):
         """GET público con token que no existe -> 404."""
@@ -174,6 +176,120 @@ class TestRegistroPublicoPersonalPublico:
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         data = response.json()
         assert 'Ya existe' in data.get('detail', '')
+
+    def test_registro_personal_ficha_completa_y_normalizada(self, api_client, tablas_legacy):
+        """Guarda la ficha administrativa completa, incluidos datos opcionales de hijos."""
+        enlace = RegistroPublicoPersonal.objects.create(activo=True)
+        payload = {
+            'cedula': ' v-10001000 ',
+            'primer_nombre': '  mARia ',
+            'segundo_nombre': ' elena ',
+            'primer_apellido': ' rODRiguez ',
+            'segundo_apellido': ' perez ',
+            'telefono': ' 0412-1234567 ',
+            'correo': ' MARIA@example.com ',
+            'cargo': 'Profesor',
+            'codigo_cargo': ' cod-01 ',
+            'categoria': ' Docente de aula ',
+            'fecha_nacimiento': '1990-02-03',
+            'talla_zapato': ' 38 ',
+            'talla_camisa': ' M ',
+            'talla_pantalon': ' 40 ',
+            'estado_civil': 'Casado',
+            'numero_hijos': 1,
+            'dependencia': ' Escuela ',
+            'codigo_dependencia': ' dep-02 ',
+            'titulo': ' Licenciada ',
+            'especialidad': ' Educación Integral ',
+            'fecha_ingreso_ministerio': '2015-09-01',
+            'fecha_ingreso_institucion': '2017-01-15',
+            'direccion': ' Urb. San José ',
+            'hijos': [{
+                'primer_nombre': ' aNA ',
+                'segundo_nombre': ' maria ',
+                'edad': 5,
+            }],
+        }
+
+        response = api_client.post(
+            f'/api/core/registro-publico-personal/registrar/?token={enlace.token_acceso}',
+            payload,
+            format='json',
+        )
+
+        assert response.status_code == status.HTTP_201_CREATED
+        profesor = Profesores.objects.get(cedula='V-10001000')
+        assert profesor.primer_nombre == 'Maria'
+        assert profesor.segundo_nombre == 'Elena'
+        assert profesor.primer_apellido == 'Rodriguez'
+        assert profesor.segundo_apellido == 'Perez'
+        assert profesor.telefono == '0412-1234567'
+        assert profesor.correo == 'maria@example.com'
+        assert profesor.codigo_cargo == 'COD-01'
+        assert profesor.categoria == 'Docente de aula'
+        assert profesor.fecha_nacimiento.isoformat() == '1990-02-03'
+        assert profesor.talla_zapato == '38'
+        assert profesor.estado_civil == 'Casado'
+        assert profesor.numero_hijos == 1
+        assert profesor.dependencia == 'Escuela'
+        assert profesor.codigo_dependencia == 'DEP-02'
+        assert profesor.titulo == 'Licenciada'
+        assert profesor.especialidad == 'Educación Integral'
+        assert profesor.fecha_ingreso_ministerio.isoformat() == '2015-09-01'
+        assert profesor.fecha_ingreso_institucion.isoformat() == '2017-01-15'
+        assert profesor.direccion == 'Urb. San José'
+        assert profesor.id_usuario is not None
+        hijo = profesor.hijos.get()
+        assert (hijo.primer_nombre, hijo.segundo_nombre, hijo.edad) == ('Ana', 'Maria', 5)
+        assert response.json()['datos']['hijos'][0]['primer_nombre'] == 'Ana'
+
+    def test_registro_personal_campos_opcionales_vacios(self, api_client, tablas_legacy):
+        """Convierte fechas, texto y conteos vacíos en NULL en la tabla legacy."""
+        enlace = RegistroPublicoPersonal.objects.create(activo=True)
+        payload = {
+            'cedula': 'v-20002000',
+            'primer_nombre': '  Luis ',
+            'primer_apellido': '  Gómez ',
+            'cargo': 'Obrero',
+            'segundo_nombre': '',
+            'segundo_apellido': '',
+            'telefono': '',
+            'correo': '',
+            'codigo_cargo': '',
+            'categoria': '',
+            'fecha_nacimiento': '',
+            'talla_zapato': '',
+            'talla_camisa': '',
+            'talla_pantalon': '',
+            'estado_civil': '',
+            'numero_hijos': '',
+            'dependencia': '',
+            'codigo_dependencia': '',
+            'titulo': '',
+            'especialidad': '',
+            'fecha_ingreso_ministerio': '',
+            'fecha_ingreso_institucion': '',
+            'direccion': '',
+        }
+
+        response = api_client.post(
+            f'/api/core/registro-publico-personal/registrar/?token={enlace.token_acceso}',
+            payload,
+            format='json',
+        )
+
+        assert response.status_code == status.HTTP_201_CREATED
+        profesor = Profesores.objects.get(cedula='V-20002000')
+        for campo in (
+            'segundo_nombre', 'segundo_apellido', 'telefono', 'correo', 'codigo_cargo',
+            'categoria', 'fecha_nacimiento', 'talla_zapato', 'talla_camisa',
+            'talla_pantalon', 'estado_civil', 'numero_hijos', 'dependencia',
+            'codigo_dependencia', 'titulo', 'especialidad', 'fecha_ingreso_ministerio',
+            'fecha_ingreso_institucion', 'direccion',
+        ):
+            assert getattr(profesor, campo) is None, campo
+        assert profesor.primer_nombre == 'Luis'
+        assert profesor.primer_apellido == 'Gómez'
 
     def test_registro_personal_token_inactivo(self, api_client, tablas_legacy):
         """POST público con token inactivo -> 404."""

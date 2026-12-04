@@ -1,160 +1,327 @@
-import { useState, useEffect } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
 import {
-  Clock, Check, CheckCircle, AlertCircle, Users, Save, RotateCcw, School,
-  ArrowLeft, Mail, Phone, User, FileText, CreditCard,
+  AlertCircle, ArrowLeft, Briefcase, Check, Clock, RotateCcw, Save, School, User,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
-import UrlCerradaView from '../components/urlsExternas/UrlCerradaView';
 import {
-  validarTokenRegistroPersonal,
   registrarPersonalPublico,
+  validarTokenRegistroPersonal,
 } from '../api/registroPublicoPersonal';
 
-const CARGO_MAP = {
-  'Profesor / Docente': 'Profesor',
-  Obrero: 'Obrero',
-  'Cocinero / Madre Procesadora': 'Cocinera',
-  Administrativo: 'Administrativo',
-  Director: 'Director (Directivo)',
-  Subdirector: 'Sub-Director (Directivo)',
-  Coordinador: 'Coordinador (Directivo)',
+const CARGOS_ANTERIORES = {
+  'Profesor / Docente': { value: 'Profesor', label: 'Profesor' },
+  Obrero: { value: 'Obrero', label: 'Obrero' },
+  'Cocinero / Madre Procesadora': { value: 'Cocinera', label: 'Cocinera' },
+  Administrativo: { value: 'Administrativo', label: 'Administrativo' },
+  Director: { value: 'Director (Directivo)', label: 'Director (Directivo)' },
+  Subdirector: { value: 'Sub-Director (Directivo)', label: 'Sub-Director (Directivo)' },
+  Coordinador: { value: 'Coordinador (Directivo)', label: 'Coordinador (Directivo)' },
 };
+
+const ESTADOS_CIVILES_ANTERIORES = ['Soltero', 'Casado', 'Divorciado', 'Viudo'];
+
+const VALORES_INICIALES = {
+  cedula: '',
+  primer_nombre: '',
+  segundo_nombre: '',
+  primer_apellido: '',
+  segundo_apellido: '',
+  telefono: '',
+  correo: '',
+  direccion: '',
+  fecha_nacimiento: '',
+  estado_civil: '',
+  numero_hijos: '',
+  hijos: [],
+  talla_zapato: '',
+  talla_camisa: '',
+  talla_pantalon: '',
+  cargo: '',
+  codigo_cargo: '',
+  categoria: '',
+  dependencia: '',
+  codigo_dependencia: '',
+  titulo: '',
+  especialidad: '',
+  fecha_ingreso_ministerio: '',
+  fecha_ingreso_institucion: '',
+};
+
+const CAMPOS_CONFIRMACION = {
+  personales: [
+    ['cedula', 'Cédula de identidad'],
+    ['primer_nombre', 'Primer nombre'],
+    ['segundo_nombre', 'Segundo nombre'],
+    ['primer_apellido', 'Primer apellido'],
+    ['segundo_apellido', 'Segundo apellido'],
+    ['telefono', 'Teléfono'],
+    ['correo', 'Correo electrónico'],
+    ['direccion', 'Dirección'],
+    ['fecha_nacimiento', 'Fecha de nacimiento'],
+    ['edad', 'Edad'],
+    ['estado_civil', 'Estado civil'],
+    ['numero_hijos', 'Número de hijos'],
+    ['talla_zapato', 'Talla de zapato'],
+    ['talla_camisa', 'Talla de camisa'],
+    ['talla_pantalon', 'Talla de pantalón'],
+  ],
+  formacion: [
+    ['titulo', 'Título'],
+    ['especialidad', 'Especialidad'],
+  ],
+  laborales: [
+    ['cargo', 'Cargo'],
+    ['codigo_cargo', 'Código de cargo'],
+    ['categoria', 'Categoría jerárquica'],
+    ['dependencia', 'Dependencia'],
+    ['codigo_dependencia', 'Código de dependencia'],
+    ['fecha_ingreso_ministerio', 'Fecha de ingreso al Ministerio'],
+    ['fecha_ingreso_institucion', 'Fecha de ingreso a la institución'],
+    ['tiempo_servicio', 'Tiempo de servicio'],
+  ],
+};
+
+function calcularAnios(fecha) {
+  if (!fecha) return '';
+  const [anio, mes, dia] = fecha.split('-').map(Number);
+  if (!anio || !mes || !dia) return '';
+  const hoy = new Date();
+  const anios = hoy.getFullYear() - anio
+    - (
+      hoy.getMonth() + 1 < mes
+      || (hoy.getMonth() + 1 === mes && hoy.getDate() < dia)
+    );
+  return anios >= 0 ? anios : '';
+}
+
+function Campo({
+  label, name, value, onChange, error, required = false, className = '', ...props
+}) {
+  const inputId = `registro-personal-${name.replace(/\./g, '-')}`;
+  return (
+    <div className="space-y-1.5">
+      <label htmlFor={inputId} className="block text-sm font-medium text-slate-700">
+        {label}{required && <span className="ml-1 text-rose-600" aria-hidden="true">*</span>}
+      </label>
+      <input
+        {...props}
+        id={inputId}
+        name={name}
+        value={value ?? ''}
+        onChange={(event) => onChange(event.target.value)}
+        required={required}
+        aria-invalid={Boolean(error)}
+        aria-describedby={error ? `${inputId}-error` : undefined}
+        className={`w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 ${className}`}
+      />
+      {error && <p id={`${inputId}-error`} role="alert" className="text-xs text-rose-700">{error}</p>}
+    </div>
+  );
+}
+
+function CampoSelect({
+  label, name, value, onChange, error, required = false, options, placeholder,
+}) {
+  const inputId = `registro-personal-${name}`;
+  return (
+    <div className="space-y-1.5">
+      <label htmlFor={inputId} className="block text-sm font-medium text-slate-700">
+        {label}{required && <span className="ml-1 text-rose-600" aria-hidden="true">*</span>}
+      </label>
+      <select
+        id={inputId}
+        name={name}
+        value={value ?? ''}
+        onChange={(event) => onChange(event.target.value)}
+        required={required}
+        aria-invalid={Boolean(error)}
+        aria-describedby={error ? `${inputId}-error` : undefined}
+        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+      >
+        <option value="">{placeholder}</option>
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>{option.label}</option>
+        ))}
+      </select>
+      {error && <p id={`${inputId}-error`} role="alert" className="text-xs text-rose-700">{error}</p>}
+    </div>
+  );
+}
+
+function respuestaError(error) {
+  const data = error.response?.data;
+  if (!data) return error.message || 'No se pudo guardar el registro.';
+  if (data.detail) return data.detail;
+  const describir = (valor) => {
+    if (Array.isArray(valor)) return valor.map(describir).filter(Boolean).join(' ');
+    if (valor && typeof valor === 'object') {
+      return Object.entries(valor)
+        .map(([campo, mensaje]) => `${campo}: ${describir(mensaje)}`)
+        .join('; ');
+    }
+    return String(valor || '');
+  };
+  return describir(data) || 'Verifique los datos y vuelva a intentarlo.';
+}
+
+function valorResumen(value) {
+  if (value === null || value === undefined || value === '') return 'No indicado';
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    const [anio, mes, dia] = value.split('-');
+    return `${dia}/${mes}/${anio}`;
+  }
+  return String(value);
+}
 
 export default function RegistroPersonalPublico() {
   const { token } = useParams();
-  const tokenValue = token;
-
   const [verificando, setVerificando] = useState(true);
   const [enlaceConfig, setEnlaceConfig] = useState(null);
-  const [errorValidacion, setErrorValidacion] = useState(null);
-
-  const [formData, setFormData] = useState({
-    tipo_documento: 'V',
-    cedula: '',
-    primer_nombre: '',
-    segundo_nombre: '',
-    primer_apellido: '',
-    segundo_apellido: '',
-    telefono: '',
-    correo: '',
-    cargo: '',
-    categoria: '',
-  });
-
+  const [errorValidacion, setErrorValidacion] = useState('');
+  const [formData, setFormData] = useState(VALORES_INICIALES);
+  const [erroresServidor, setErroresServidor] = useState({});
   const [guardando, setGuardando] = useState(false);
-  const [guardadoExitoso, setGuardadoExitoso] = useState(false);
   const [registroResultado, setRegistroResultado] = useState(null);
 
-  const categoriasValidas = Array.isArray(enlaceConfig?.categorias_validas)
-    ? enlaceConfig.categorias_validas
-    : [];
+  const cargoOpciones = useMemo(() => {
+    if (Array.isArray(enlaceConfig?.cargo_opciones) && enlaceConfig.cargo_opciones.length) {
+      return enlaceConfig.cargo_opciones;
+    }
+    return (enlaceConfig?.categorias_validas || [])
+      .map((categoria) => CARGOS_ANTERIORES[categoria] || { value: categoria, label: categoria });
+  }, [enlaceConfig]);
+
+  const estadoCivilOpciones = (
+    Array.isArray(enlaceConfig?.estado_civil_opciones) && enlaceConfig.estado_civil_opciones.length
+      ? enlaceConfig.estado_civil_opciones
+      : ESTADOS_CIVILES_ANTERIORES
+  );
 
   useEffect(() => {
     let mounted = true;
     const verificarToken = async () => {
       try {
         setVerificando(true);
-        const resp = await validarTokenRegistroPersonal(tokenValue);
+        const respuesta = await validarTokenRegistroPersonal(token);
         if (!mounted) return;
-        setEnlaceConfig(resp.data);
-        setErrorValidacion(null);
-      } catch (err) {
+        setEnlaceConfig(respuesta.data);
+        setErrorValidacion('');
+      } catch (error) {
         if (!mounted) return;
-        console.error('Error al verificar token de registro de personal:', err);
         setEnlaceConfig(null);
         setErrorValidacion(
-          err.response?.data?.detail ||
-            'El enlace de registro de personal no es válido o está cerrado.'
+          error.response?.data?.detail
+          || 'El enlace de registro de personal no es válido o está cerrado.',
         );
       } finally {
         if (mounted) setVerificando(false);
       }
     };
 
-    if (tokenValue) {
+    if (token) {
       verificarToken();
     } else {
       setVerificando(false);
       setErrorValidacion('Token de registro de personal no proporcionado.');
     }
-
     return () => { mounted = false; };
-  }, [tokenValue]);
+  }, [token]);
 
   const handleInputChange = (campo, valor) => {
-    setFormData((prev) => ({ ...prev, [campo]: valor }));
+    setFormData((anterior) => ({ ...anterior, [campo]: valor }));
+    setErroresServidor((anterior) => {
+      const siguiente = { ...anterior };
+      delete siguiente[campo];
+      return siguiente;
+    });
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    if (!formData.cedula.trim()) {
-      toast.warning('La cédula de identidad es obligatoria.');
-      return;
-    }
-    if (!formData.primer_nombre.trim()) {
-      toast.warning('El primer nombre es obligatorio.');
-      return;
-    }
-    if (!formData.primer_apellido.trim()) {
-      toast.warning('El primer apellido es obligatorio.');
-      return;
-    }
-    if (!formData.cargo) {
-      toast.warning('Seleccione una categoría/cargo.');
+  const agregarHijo = () => {
+    if (formData.hijos.length >= Number(formData.numero_hijos || 0)) return;
+    setFormData((anterior) => ({
+      ...anterior,
+      hijos: [...anterior.hijos, { primer_nombre: '', segundo_nombre: '', edad: '' }],
+    }));
+  };
+
+  const actualizarHijo = (index, campo, valor) => {
+    setFormData((anterior) => ({
+      ...anterior,
+      hijos: anterior.hijos.map((hijo, posicion) => (
+        posicion === index ? { ...hijo, [campo]: valor } : hijo
+      )),
+    }));
+    setErroresServidor((anterior) => {
+      const siguiente = { ...anterior };
+      delete siguiente.hijos;
+      return siguiente;
+    });
+  };
+
+  const quitarHijo = (index) => {
+    setFormData((anterior) => ({
+      ...anterior,
+      hijos: anterior.hijos.filter((_, posicion) => posicion !== index),
+    }));
+  };
+
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+    const filasHijos = formData.hijos.filter((hijo) => (
+      hijo.primer_nombre.trim() || hijo.segundo_nombre.trim() || hijo.edad !== ''
+    ));
+    const hijoIncompleto = filasHijos.some((hijo) => (
+      !hijo.primer_nombre.trim() || hijo.edad === ''
+    ));
+    if (hijoIncompleto) {
+      toast.warning('Complete el primer nombre y la edad de cada hijo agregado.');
       return;
     }
 
     const payload = {
+      ...formData,
       cedula: formData.cedula.trim(),
-      primer_nombre: formData.primer_nombre.trim(),
-      segundo_nombre: formData.segundo_nombre.trim(),
-      primer_apellido: formData.primer_apellido.trim(),
-      segundo_apellido: formData.segundo_apellido.trim(),
-      telefono: formData.telefono.trim(),
-      correo: formData.correo.trim(),
-      cargo: CARGO_MAP[formData.cargo] || formData.cargo,
-      categoria: formData.categoria.trim() || undefined,
+      numero_hijos: formData.numero_hijos === '' ? null : Number(formData.numero_hijos),
+      hijos: filasHijos.map((hijo) => ({
+        ...hijo,
+        edad: Number(hijo.edad),
+      })),
     };
+    delete payload.tipo_documento;
 
     try {
       setGuardando(true);
-      const res = await registrarPersonalPublico(tokenValue, payload);
-      setRegistroResultado(res.data);
-      setGuardadoExitoso(true);
+      setErroresServidor({});
+      const respuesta = await registrarPersonalPublico(token, payload);
+      setRegistroResultado(respuesta.data);
       toast.success('¡Registro de personal guardado con éxito!');
       window.scrollTo({ top: 0, behavior: 'smooth' });
-    } catch (err) {
-      console.error('Error al registrar personal:', err);
-      const msg =
-        err.response?.data?.detail ||
-        'Error al guardar el registro. Verifique sus datos y reintente.';
-      toast.error(msg);
+    } catch (error) {
+      const data = error.response?.data;
+      if (data && typeof data === 'object' && !Array.isArray(data)) {
+        setErroresServidor(data);
+      }
+      toast.error(respuestaError(error));
     } finally {
       setGuardando(false);
     }
   };
 
   const handleRegistrarOtro = () => {
-    setGuardadoExitoso(false);
     setRegistroResultado(null);
-    setFormData((prev) => ({
-      ...prev, cedula: '', primer_nombre: '', segundo_nombre: '',
-      primer_apellido: '', segundo_apellido: '', telefono: '',
-      correo: '', cargo: '', categoria: '',
-    }));
+    setErroresServidor({});
+    setFormData(VALORES_INICIALES);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   if (verificando) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 px-4">
-        <div className="text-center p-8 bg-white rounded-2xl shadow-sm border border-slate-200 max-w-sm w-full">
-          <Clock className="w-10 h-10 text-blue-600 mb-3 animate-spin mx-auto" />
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
+        <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm">
+          <Clock className="mx-auto mb-3 h-10 w-10 animate-spin text-blue-600" />
           <h2 className="text-base font-semibold text-slate-800">Verificando enlace</h2>
-          <p className="text-xs text-slate-500 mt-1">
-            Validando acceso al registro de personal institucional...
-          </p>
+          <p className="mt-1 text-xs text-slate-500">Validando acceso al registro institucional...</p>
         </div>
       </div>
     );
@@ -162,291 +329,248 @@ export default function RegistroPersonalPublico() {
 
   if (!enlaceConfig || !enlaceConfig.activo || errorValidacion) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 px-4 py-8">
-        <div className="w-full max-w-md bg-white rounded-2xl shadow-lg border border-slate-100 p-8 text-center">
-          <div className="w-16 h-16 rounded-full bg-rose-100 flex items-center justify-center mx-auto mb-6">
-            <AlertCircle className="w-8 h-8 text-rose-600" />
-          </div>
-          <h1 className="text-2xl font-bold text-slate-800 mb-2">Enlace no disponible</h1>
-          <p className="text-slate-600 mb-6">
-            {errorValidacion ||
-            'Este enlace de registro de personal ha expirado, fue desactivado o no es válido.'}
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-8">
+        <div className="w-full max-w-md rounded-2xl border border-slate-100 bg-white p-8 text-center shadow-lg">
+          <AlertCircle className="mx-auto mb-5 h-12 w-12 text-rose-600" />
+          <h1 className="mb-2 text-2xl font-bold text-slate-800">Enlace no disponible</h1>
+          <p className="mb-6 text-slate-600">
+            {errorValidacion || 'Este enlace está cerrado o no es válido.'}
           </p>
-          <p className="text-sm text-slate-500 mb-6">
-            Por favor, comuníquese con la dirección del plantel educativo para solicitar un nuevo enlace de acceso.
-          </p>
-          <Link to="/" className="inline-flex items-center gap-2 bg-blue-600 text-white font-medium py-3 px-6 rounded-xl hover:bg-blue-700 transition shadow-sm">
-            <ArrowLeft className="w-4 h-4" /> Volver al inicio
+          <Link to="/" className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-6 py-3 font-medium text-white hover:bg-blue-700">
+            <ArrowLeft className="h-4 w-4" /> Volver al inicio
           </Link>
         </div>
       </div>
     );
   }
 
+  const resultado = registroResultado?.datos || {};
+  const errores = (campo) => {
+    const error = erroresServidor[campo];
+    if (!error) return '';
+    if (Array.isArray(error)) {
+      return error.map((item) => (typeof item === 'object' ? respuestaError({ item }) : String(item))).join(' ');
+    }
+    return String(error);
+  };
+  const errorHijo = (index, campo) => {
+    const erroresHijos = erroresServidor.hijos;
+    if (!Array.isArray(erroresHijos)) return '';
+    const error = erroresHijos[index]?.[campo];
+    return Array.isArray(error) ? error.join(' ') : String(error || '');
+  };
+
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-800 antialiased pb-20">
-      {/* Encabezado Principal */}
-      <header className="bg-white border-b border-slate-200 sticky top-0 z-20 shadow-xs">
-        <div className="max-w-4xl mx-auto px-4 py-3.5 sm:py-4 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-sm shrink-0">
-              <User className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-semibold uppercase tracking-wider text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-full border border-indigo-100">
-                  Registro Público
-                </span>
-                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-                  Enlace Activo
-                </span>
-              </div>
-              <h1 className="text-base sm:text-lg font-bold text-slate-900 truncate mt-0.5">
-                {enlaceConfig.nombre_institucion || 'Registro de Personal Institucional'}
-              </h1>
-            </div>
+    <div className="min-h-screen bg-slate-50 pb-16 text-slate-800">
+      <header className="sticky top-0 z-20 border-b border-slate-200 bg-white shadow-sm">
+        <div className="mx-auto flex max-w-5xl items-center gap-3 px-4 py-4">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white">
+            <User className="h-5 w-5" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-xs font-semibold uppercase tracking-wide text-indigo-600">Registro público</p>
+            <h1 className="truncate text-lg font-bold text-slate-900">
+              {enlaceConfig.nombre_institucion || 'Registro de Personal Institucional'}
+            </h1>
           </div>
         </div>
       </header>
 
-      {/* Contenido Principal */}
-      <main className="max-w-2xl mx-auto px-4 py-6">
-        {/* Banner de Confirmación de Registro */}
-        {guardadoExitoso && (
-          <div className="mb-6 p-4 sm:p-5 bg-emerald-50 border border-emerald-200 rounded-2xl shadow-xs">
-            <div className="flex items-start gap-3">
-              <div className="w-9 h-9 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0">
-                <Check className="w-5 h-5 stroke-[2.5]" />
-              </div>
-              <div className="flex-1 min-w-0">
-                <h3 className="text-sm sm:text-base font-bold text-emerald-900">
-                  ¡Registro de Personal Guardado Correctamente!
-                </h3>
-                <p className="text-xs sm:text-sm text-emerald-700 mt-0.5">
-                  Los datos de <strong>{registroResultado?.nombre_completo}</strong> ({registroResultado?.cedula})
-                  han sido registrados en el sistema escolar.
+      <main className="mx-auto max-w-4xl space-y-6 px-4 py-6">
+        {registroResultado ? (
+          <section className="rounded-2xl border border-emerald-200 bg-white p-5 shadow-sm sm:p-7">
+            <div className="mb-6 flex items-start gap-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-white">
+                <Check className="h-5 w-5" />
+              </span>
+              <div>
+                <h2 className="text-lg font-bold text-emerald-900">Registro guardado correctamente</h2>
+                <p className="mt-1 text-sm text-emerald-800">
+                  Se registraron los datos de <strong>{registroResultado.nombre_completo}</strong>.
                 </p>
-                {registroResultado && (
-                  <div className="mt-3 flex flex-wrap gap-2 text-xs">
-                    <span className="bg-emerald-100 text-emerald-800 px-2.5 py-1 rounded-md font-medium">
-                      Cargo: {registroResultado.cargo}
-                    </span>
-                  </div>
-                )}
-              </div>
-            </div>
-            <div className="mt-4 flex justify-end">
-              <button
-                onClick={handleRegistrarOtro}
-                className="flex items-center gap-2 bg-indigo-600 text-white px-4 py-2 rounded-lg hover:bg-indigo-700 transition-colors text-sm font-medium"
-              >
-                <RotateCcw className="w-4 h-4" /> Registrar otra persona
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Formulario de Registro de Personal */}
-        <section className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
-          <div className="p-4 sm:p-5 bg-gradient-to-r from-indigo-900 to-indigo-800 text-white">
-            <div className="flex items-center gap-3 mb-2">
-              <School className="w-6 h-6" />
-              <h2 className="text-lg sm:text-xl font-bold">Registro de Personal Institucional</h2>
-            </div>
-            <p className="text-xs text-indigo-200">
-              Complete los datos del personal que desea registrar en el plantel.
-            </p>
-          </div>
-
-          <form onSubmit={handleSubmit} className="p-4 sm:p-5 space-y-4">
-            {/* Información de Identidad */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <label className="text-xs font-medium text-slate-700 flex items-center gap-1">
-                  <FileText className="w-3 h-3 text-indigo-600 shrink-0" />
-                  Tipo de Documento
-                </label>
-                <select
-                  value={formData.tipo_documento}
-                  onChange={(e) => handleInputChange('tipo_documento', e.target.value)}
-                  className="w-full border border-slate-300 rounded-lg px-3 py-2.5 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none bg-white"
-                >
-                  <option value="V">Venezolano (V)</option>
-                  <option value="E">Extranjero (E)</option>
-                </select>
-              </div>
-              <div className="space-y-2">
-                <label className="text-xs font-medium text-slate-700 flex items-center gap-1">
-                  <CreditCard className="w-3 h-3 text-indigo-600 shrink-0" />
-                  Número de Cédula
-                </label>
-                <input
-                  type="text"
-                  value={formData.cedula}
-                  onChange={(e) => handleInputChange('cedula', e.target.value)}
-                  placeholder="Ej: V-12345678"
-                  className="w-full border border-slate-300 rounded-lg px-3 py-2.5 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none bg-white"
-                />
               </div>
             </div>
 
-            {/* Nombres */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <label className="text-xs font-medium text-slate-700 flex items-center gap-1">
-                  <User className="w-3 h-3 text-indigo-600 shrink-0" />
-                  Primer Nombre <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  value={formData.primer_nombre}
-                  onChange={(e) => handleInputChange('primer_nombre', e.target.value)}
-                  placeholder="Juan"
-                  className="w-full border border-slate-300 rounded-lg px-3 py-2.5 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none bg-white"
-                />
-              </div>
-              <div className="space-y-2">
-                <label className="text-xs font-medium text-slate-700 flex items-center gap-1">
-                  <User className="w-3 h-3 text-indigo-600 shrink-0" />
-                  Segundo Nombre
-                </label>
-                <input
-                  type="text"
-                  value={formData.segundo_nombre}
-                  onChange={(e) => handleInputChange('segundo_nombre', e.target.value)}
-                  placeholder="Carlos"
-                  className="w-full border border-slate-300 rounded-lg px-3 py-2.5 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none bg-white"
-                />
-              </div>
-            </div>
+            {[
+              ['Datos personales y de contacto', CAMPOS_CONFIRMACION.personales],
+              ['Formación académica', CAMPOS_CONFIRMACION.formacion],
+              ['Datos laborales e institucionales', CAMPOS_CONFIRMACION.laborales],
+            ].map(([titulo, campos]) => (
+              <section key={titulo} className="mb-5 rounded-xl border border-slate-200 p-4">
+                <h3 className="mb-3 font-semibold text-slate-800">{titulo}</h3>
+                <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
+                  {campos.map(([campo, etiqueta]) => (
+                    <div key={campo}>
+                      <dt className="text-xs text-slate-500">{etiqueta}</dt>
+                      <dd className="break-words text-sm font-medium text-slate-800">
+                        {valorResumen(resultado[campo])}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </section>
+            ))}
 
-            {/* Apellidos */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <label className="text-xs font-medium text-slate-700 flex items-center gap-1">
-                  <User className="w-3 h-3 text-indigo-600 shrink-0" />
-                  Primer Apellido <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  value={formData.primer_apellido}
-                  onChange={(e) => handleInputChange('primer_apellido', e.target.value)}
-                  placeholder="Pérez"
-                  className="w-full border border-slate-300 rounded-lg px-3 py-2.5 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none bg-white"
-                />
-              </div>
-              <div className="space-y-2">
-                <label className="text-xs font-medium text-slate-700 flex items-center gap-1">
-                  <User className="w-3 h-3 text-indigo-600 shrink-0" />
-                  Segundo Apellido
-                </label>
-                <input
-                  type="text"
-                  value={formData.segundo_apellido}
-                  onChange={(e) => handleInputChange('segundo_apellido', e.target.value)}
-                  placeholder="García"
-                  className="w-full border border-slate-300 rounded-lg px-3 py-2.5 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none bg-white"
-                />
-              </div>
-            </div>
-
-            {/* Contacto */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <label className="text-xs font-medium text-slate-700 flex items-center gap-1">
-                  <Phone className="w-3 h-3 text-indigo-600 shrink-0" />
-                  Teléfono
-                </label>
-                <input
-                  type="tel"
-                  value={formData.telefono}
-                  onChange={(e) => handleInputChange('telefono', e.target.value)}
-                  placeholder="0412-1234567"
-                  className="w-full border border-slate-300 rounded-lg px-3 py-2.5 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none bg-white"
-                />
-              </div>
-              <div className="space-y-2">
-                <label className="text-xs font-medium text-slate-700 flex items-center gap-1">
-                  <Mail className="w-3 h-3 text-indigo-600 shrink-0" />
-                  Correo Electrónico
-                </label>
-                <input
-                  type="email"
-                  value={formData.correo}
-                  onChange={(e) => handleInputChange('correo', e.target.value)}
-                  placeholder="nombre@ejemplo.com"
-                  className="w-full border border-slate-300 rounded-lg px-3 py-2.5 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none bg-white"
-                />
-              </div>
-            </div>
-
-            {/* Cargo / Categoría */}
-            <div className="space-y-2">
-              <label className="text-xs font-medium text-slate-700 flex items-center gap-1">
-                <Users className="w-3 h-3 text-indigo-600 shrink-0" />
-                Categoría / Cargo <span className="text-rose-500">*</span>
-              </label>
-              <select
-                value={formData.cargo}
-                onChange={(e) => handleInputChange('cargo', e.target.value)}
-                className="w-full border border-slate-300 rounded-lg px-3 py-2.5 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none bg-white"
-              >
-                <option value="">Seleccione una categoría...</option>
-                {categoriasValidas.map((cat) => (
-                  <option key={cat} value={cat}>
-                    {cat}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* Función / Especialidad */}
-            <div className="space-y-2">
-              <label className="text-xs font-medium text-slate-700 flex items-center gap-1">
-                <FileText className="w-3 h-3 text-indigo-600 shrink-0" />
-                Función o Especialidad
-              </label>
-                <input
-                  type="text"
-                  value={formData.categoria}
-                  onChange={(e) => handleInputChange('categoria', e.target.value)}
-                  placeholder="Ej: Docente de Matemática, Mecánico, Secretaria..."
-                  className="w-full border border-slate-300 rounded-lg px-3 py-2.5 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none bg-white"
-                />
-              </div>
-
-            {/* Nota informativa */}
-            <div className="bg-indigo-50 p-3 rounded-lg border border-indigo-100">
-              <p className="text-xs text-indigo-700 flex items-start gap-2">
-                <AlertCircle className="w-3 h-3 shrink-0 mt-0.5" />
-                <span>
-                  Los campos marcados con <span className="text-rose-500 font-medium">*</span>
-                  son obligatorios. La cédula de identidad no debe estar ya registrada en el
-                  plantel educativo.
-                </span>
-              </p>
-            </div>
-
-            {/* Botón de envío */}
-            <button
-              type="submit"
-              disabled={guardando}
-              className="w-full flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-sm font-semibold px-6 py-3 rounded-xl transition shadow-md shadow-indigo-500/20"
-            >
-              {guardando ? (
-                <>
-                  <Clock className="w-4 h-4 animate-spin" /> Guardando Registro...
-                </>
+            <section className="mb-5 rounded-xl border border-slate-200 p-4">
+              <h3 className="mb-3 font-semibold text-slate-800">Datos de los hijos</h3>
+              {resultado.hijos?.length ? (
+                <ul className="space-y-2">
+                  {resultado.hijos.map((hijo, index) => (
+                    <li key={`${hijo.primer_nombre}-${index}`} className="text-sm">
+                      {hijo.primer_nombre} {hijo.segundo_nombre || ''} — Edad: {hijo.edad}
+                    </li>
+                  ))}
+                </ul>
               ) : (
-                <>
-                  <Save className="w-4 h-4" /> Registrar Personal
-                </>
+                <p className="text-sm text-slate-500">No se registraron datos de hijos.</p>
               )}
+            </section>
+
+            <button
+              type="button"
+              onClick={handleRegistrarOtro}
+              className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700"
+            >
+              <RotateCcw className="h-4 w-4" /> Registrar otra persona
             </button>
-          </form>
-        </section>
+          </section>
+        ) : (
+          <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+            <div className="bg-gradient-to-r from-indigo-900 to-indigo-800 p-5 text-white sm:p-6">
+              <div className="flex items-center gap-3">
+                <School className="h-7 w-7" />
+                <div>
+                  <h2 className="text-xl font-bold">Ficha de Registro de Personal</h2>
+                  <p className="mt-1 text-sm text-indigo-100">
+                    Complete los datos solicitados por la ficha institucional.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {erroresServidor.detail && (
+              <div role="alert" className="mx-4 mt-4 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800 sm:mx-6">
+                {errores('detail')}
+              </div>
+            )}
+
+            <form onSubmit={handleSubmit} className="space-y-6 p-4 sm:p-6">
+              <section className="space-y-4">
+                <div>
+                  <h3 className="flex items-center gap-2 text-base font-bold text-slate-900">
+                    <User className="h-5 w-5 text-indigo-600" /> 1. Datos personales y de contacto
+                  </h3>
+                  <p className="mt-1 text-xs text-slate-500">Los campos con * son obligatorios.</p>
+                </div>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <Campo label="Cédula de identidad" name="cedula" value={formData.cedula} onChange={(v) => handleInputChange('cedula', v)} error={errores('cedula')} required maxLength={20} placeholder="V-12345678" />
+                  <Campo label="Teléfono" name="telefono" type="tel" value={formData.telefono} onChange={(v) => handleInputChange('telefono', v)} error={errores('telefono')} maxLength={20} placeholder="0412-1234567" />
+                  <Campo label="Primer nombre" name="primer_nombre" value={formData.primer_nombre} onChange={(v) => handleInputChange('primer_nombre', v)} error={errores('primer_nombre')} required maxLength={100} />
+                  <Campo label="Segundo nombre" name="segundo_nombre" value={formData.segundo_nombre} onChange={(v) => handleInputChange('segundo_nombre', v)} error={errores('segundo_nombre')} maxLength={100} />
+                  <Campo label="Primer apellido" name="primer_apellido" value={formData.primer_apellido} onChange={(v) => handleInputChange('primer_apellido', v)} error={errores('primer_apellido')} required maxLength={100} />
+                  <Campo label="Segundo apellido" name="segundo_apellido" value={formData.segundo_apellido} onChange={(v) => handleInputChange('segundo_apellido', v)} error={errores('segundo_apellido')} maxLength={100} />
+                  <Campo label="Correo electrónico" name="correo" type="email" value={formData.correo} onChange={(v) => handleInputChange('correo', v)} error={errores('correo')} maxLength={200} placeholder="correo@ejemplo.com" />
+                  <Campo label="Dirección" name="direccion" value={formData.direccion} onChange={(v) => handleInputChange('direccion', v)} error={errores('direccion')} />
+                  <Campo label="Fecha de nacimiento" name="fecha_nacimiento" type="date" value={formData.fecha_nacimiento} onChange={(v) => handleInputChange('fecha_nacimiento', v)} error={errores('fecha_nacimiento')} />
+                  <Campo label="Edad (calculada)" name="edad-calculada" value={calcularAnios(formData.fecha_nacimiento)} readOnly className="bg-slate-50" onChange={() => {}} />
+                  <CampoSelect
+                    label="Estado civil"
+                    name="estado_civil"
+                    value={formData.estado_civil}
+                    onChange={(v) => handleInputChange('estado_civil', v)}
+                    error={errores('estado_civil')}
+                    options={estadoCivilOpciones.map((opcion) => ({ value: opcion, label: opcion }))}
+                    placeholder="Seleccionar"
+                  />
+                  <Campo label="Número de hijos" name="numero_hijos" type="number" min="0" step="1" value={formData.numero_hijos} onChange={(v) => handleInputChange('numero_hijos', v)} error={errores('numero_hijos')} />
+                  <Campo label="Talla de zapato" name="talla_zapato" value={formData.talla_zapato} onChange={(v) => handleInputChange('talla_zapato', v)} error={errores('talla_zapato')} maxLength={20} />
+                  <Campo label="Talla de camisa" name="talla_camisa" value={formData.talla_camisa} onChange={(v) => handleInputChange('talla_camisa', v)} error={errores('talla_camisa')} maxLength={20} />
+                  <Campo label="Talla de pantalón" name="talla_pantalon" value={formData.talla_pantalon} onChange={(v) => handleInputChange('talla_pantalon', v)} error={errores('talla_pantalon')} maxLength={20} />
+                </div>
+
+                <div className="rounded-xl border border-slate-200 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h4 className="font-semibold text-slate-800">Datos de los hijos</h4>
+                      <p className="text-xs text-slate-500">Agregue los detalles que desee registrar.</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={agregarHijo}
+                      disabled={formData.hijos.length >= Number(formData.numero_hijos || 0)}
+                      className="rounded-lg border border-indigo-200 px-3 py-2 text-sm font-medium text-indigo-700 hover:bg-indigo-50 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      Agregar hijo
+                    </button>
+                  </div>
+                  {typeof erroresServidor.hijos === 'string' && (
+                    <p role="alert" className="mt-2 text-sm text-rose-700">{erroresServidor.hijos}</p>
+                  )}
+                  {formData.hijos.map((hijo, index) => (
+                    <div key={`hijo-${index}`} className="mt-4 grid grid-cols-1 items-end gap-3 border-t border-slate-100 pt-4 sm:grid-cols-4">
+                      <Campo label={`Hijo ${index + 1}: primer nombre`} name={`hijos.${index}.primer_nombre`} value={hijo.primer_nombre} onChange={(v) => actualizarHijo(index, 'primer_nombre', v)} error={errorHijo(index, 'primer_nombre')} maxLength={100} />
+                      <Campo label="Segundo nombre" name={`hijos.${index}.segundo_nombre`} value={hijo.segundo_nombre} onChange={(v) => actualizarHijo(index, 'segundo_nombre', v)} maxLength={100} />
+                      <Campo label="Edad" name={`hijos.${index}.edad`} type="number" min="0" max="120" step="1" value={hijo.edad} onChange={(v) => actualizarHijo(index, 'edad', v)} error={errorHijo(index, 'edad')} />
+                      <button type="button" onClick={() => quitarHijo(index)} className="rounded-lg px-3 py-2 text-sm text-rose-700 hover:bg-rose-50">
+                        Quitar
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </section>
+
+              <section className="space-y-4 border-t border-slate-200 pt-6">
+                <h3 className="flex items-center gap-2 text-base font-bold text-slate-900">
+                  <School className="h-5 w-5 text-indigo-600" /> 2. Formación académica
+                </h3>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <Campo label="Título obtenido" name="titulo" value={formData.titulo} onChange={(v) => handleInputChange('titulo', v)} error={errores('titulo')} maxLength={200} />
+                  <Campo label="Especialidad" name="especialidad" value={formData.especialidad} onChange={(v) => handleInputChange('especialidad', v)} error={errores('especialidad')} maxLength={200} />
+                </div>
+              </section>
+
+              <section className="space-y-4 border-t border-slate-200 pt-6">
+                <h3 className="flex items-center gap-2 text-base font-bold text-slate-900">
+                  <Briefcase className="h-5 w-5 text-indigo-600" /> 3. Datos laborales e institucionales
+                </h3>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <CampoSelect
+                    label="Cargo"
+                    name="cargo"
+                    value={formData.cargo}
+                    onChange={(v) => handleInputChange('cargo', v)}
+                    error={errores('cargo')}
+                    required
+                    options={cargoOpciones}
+                    placeholder="Seleccionar cargo"
+                  />
+                  <Campo label="Código de cargo" name="codigo_cargo" value={formData.codigo_cargo} onChange={(v) => handleInputChange('codigo_cargo', v)} error={errores('codigo_cargo')} maxLength={50} />
+                  <Campo label="Categoría jerárquica" name="categoria" value={formData.categoria} onChange={(v) => handleInputChange('categoria', v)} error={errores('categoria')} maxLength={50} />
+                  <Campo label="Dependencia" name="dependencia" value={formData.dependencia} onChange={(v) => handleInputChange('dependencia', v)} error={errores('dependencia')} maxLength={150} />
+                  <Campo label="Código de dependencia" name="codigo_dependencia" value={formData.codigo_dependencia} onChange={(v) => handleInputChange('codigo_dependencia', v)} error={errores('codigo_dependencia')} maxLength={50} />
+                  <Campo label="Fecha de ingreso al Ministerio" name="fecha_ingreso_ministerio" type="date" value={formData.fecha_ingreso_ministerio} onChange={(v) => handleInputChange('fecha_ingreso_ministerio', v)} error={errores('fecha_ingreso_ministerio')} />
+                  <Campo label="Fecha de ingreso a la institución" name="fecha_ingreso_institucion" type="date" value={formData.fecha_ingreso_institucion} onChange={(v) => handleInputChange('fecha_ingreso_institucion', v)} error={errores('fecha_ingreso_institucion')} />
+                  <Campo label="Tiempo de servicio (calculado)" name="tiempo-servicio-calculado" value={calcularAnios(formData.fecha_ingreso_institucion)} readOnly className="bg-slate-50" onChange={() => {}} />
+                </div>
+              </section>
+
+              <div className="rounded-lg border border-indigo-100 bg-indigo-50 p-3 text-sm text-indigo-800">
+                La cédula debe ser única en el plantel. Los datos se conservan en el formulario si el servidor solicita corregir algo.
+              </div>
+              <button
+                type="submit"
+                disabled={guardando}
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-6 py-3 font-semibold text-white shadow-sm hover:bg-indigo-700 disabled:cursor-wait disabled:opacity-60"
+              >
+                {guardando ? <><Clock className="h-4 w-4 animate-spin" /> Guardando...</> : <><Save className="h-4 w-4" /> Registrar personal</>}
+              </button>
+            </form>
+          </section>
+        )}
       </main>
+      <footer className="mx-auto flex max-w-4xl flex-wrap items-center justify-center gap-2 px-4 text-xs text-slate-500">
+        <span>Formulario público institucional protegido por token.</span>
+      </footer>
     </div>
   );
 }
