@@ -57,6 +57,7 @@ ORDINALES = {
 _STATIC_IMG_DIR = Path(settings.BASE_DIR) / 'backend' / 'static' / 'img'
 _MEMBRETE_PATH = _STATIC_IMG_DIR / 'membrete_mppe.png'
 _ESCUDO_PATH = _STATIC_IMG_DIR / 'escudo_estado.png'
+_ESCUDO_PLANTEL_PATH = _STATIC_IMG_DIR / 'escudo_plantel.png'
 _FRANJA_PATH = _STATIC_IMG_DIR / 'franja_inferior.png'
 
 
@@ -214,6 +215,7 @@ def _datos_institucionales():
         'direccion': 'Urb. San José Obrero, Sector I Calle 1 Manzana A-12',
         'correo': 'Uensanjose4@Gmail.Com',
         'cod_dea': 'OD12431208',
+        'logo': None,
         'director_institucion_nombre': '_______________________',
         'director_institucion_cedula': '__________',
         'director_cargo': 'Directora',
@@ -242,6 +244,7 @@ def _datos_institucionales():
             'direccion': getattr(config, 'direccion', None) or FALLBACK['direccion'],
             'correo': getattr(config, 'correo', None) or FALLBACK['correo'],
             'cod_dea': getattr(config, 'cod_dea', None) or FALLBACK['cod_dea'],
+            'logo': getattr(config, 'logo', None),
             'director_institucion_nombre': _campo_o_fallback(config.director_institucion_nombre, 'director_institucion_nombre'),
             'director_institucion_cedula': (config.director_institucion_cedula or FALLBACK['director_institucion_cedula']).upper(),
             'director_cargo': getattr(config, 'director_cargo', None) or FALLBACK['director_cargo'],
@@ -249,6 +252,23 @@ def _datos_institucionales():
             'director_cdce_cedula': (config.director_cdce_cedula or FALLBACK['director_cdce_cedula']).upper(),
         }
     return dict(FALLBACK)
+
+
+def _ruta_escudo_boleta(datos_inst):
+    """Usa el logo institucional cargado o el escudo local del plantel."""
+    logo = datos_inst.get('logo')
+    if logo:
+        try:
+            ruta_logo = Path(logo.path)
+        except (AttributeError, NotImplementedError, OSError, ValueError):
+            logger.debug('El logo institucional no tiene una ruta local disponible.')
+        else:
+            if ruta_logo.is_file():
+                return ruta_logo
+
+    if _ESCUDO_PLANTEL_PATH.is_file():
+        return _ESCUDO_PLANTEL_PATH
+    return _ESCUDO_PATH if _ESCUDO_PATH.is_file() else None
 
 
 def _configurar_seccion(section):
@@ -286,17 +306,18 @@ def _agregar_membrete_oficial(contenedor):
     _agregar_escudo_centrado(contenedor, Inches(1.4))
 
 
-def _agregar_escudo_centrado(contenedor, ancho):
+def _agregar_escudo_centrado(contenedor, ancho, ruta_escudo=None):
     p_escudo = contenedor.add_paragraph()
     p_escudo.alignment = WD_ALIGN_PARAGRAPH.CENTER
     p_escudo.paragraph_format.space_before = Pt(0)
     p_escudo.paragraph_format.space_after = Pt(2)
 
-    if _ESCUDO_PATH.is_file():
+    ruta_escudo = ruta_escudo or _ESCUDO_PATH
+    if ruta_escudo.is_file():
         try:
-            p_escudo.add_run().add_picture(str(_ESCUDO_PATH), width=ancho)
+            p_escudo.add_run().add_picture(str(ruta_escudo), width=ancho)
         except Exception as e:
-            logger.debug('No se pudo insertar escudo_estado.png: %s', e)
+            logger.debug('No se pudo insertar el escudo %s: %s', ruta_escudo, e)
 
 
 def _agregar_membrete_boleta(contenedor, datos_inst):
@@ -322,10 +343,18 @@ def _agregar_membrete_boleta(contenedor, datos_inst):
         run.font.name = 'Arial'
         run.font.size = Pt(10)
 
-    _agregar_escudo_centrado(contenedor, Cm(1.7))
+    _agregar_escudo_centrado(
+        contenedor,
+        Cm(1.7),
+        ruta_escudo=_ruta_escudo_boleta(datos_inst),
+    )
 
 
-def _configurar_cabecera_pie_pagina(section, incluir_membrete=True):
+def _configurar_cabecera_pie_pagina(
+    section,
+    incluir_membrete=True,
+    incluir_franja_pie=True,
+):
     """
     Configura el encabezado (section.header) y el pie de página (section.footer)
     de la sección de Word para que aparezcan en todas las páginas.
@@ -335,7 +364,7 @@ def _configurar_cabecera_pie_pagina(section, incluir_membrete=True):
       - escudo_estado.png centrado debajo
 
     Pie de página:
-      - franja_inferior.png a lo ancho completo de la página
+      - franja_inferior.png a lo ancho completo, si se habilita
     """
     # ---------- Encabezado ----------
     header = section.header
@@ -353,6 +382,10 @@ def _configurar_cabecera_pie_pagina(section, incluir_membrete=True):
 
     for p in list(footer.paragraphs):
         p._element.getparent().remove(p._element)
+
+    if not incluir_franja_pie:
+        footer.add_paragraph()
+        return
 
     p_pie = footer.add_paragraph()
     p_pie.alignment = WD_ALIGN_PARAGRAPH.CENTER
@@ -563,21 +596,30 @@ def _agregar_cuerpo_constancia(doc, alumno: Alumnos, constancia: ConstanciaProse
     table.rows[4].height = Cm(2.5)
 
 
-def _configurar_documento_base(doc, incluir_membrete=True):
+def _configurar_documento_base(
+    doc,
+    incluir_membrete=True,
+    incluir_franja_pie=True,
+):
     """Configura sección, cabecera y pie de página de un documento Word."""
     _configurar_seccion(doc.sections[0])
     _configurar_cabecera_pie_pagina(
         doc.sections[0],
         incluir_membrete=incluir_membrete,
+        incluir_franja_pie=incluir_franja_pie,
     )
 
 
 def _configurar_documento_boleta(doc):
-    """Configura la página Carta compacta y el pie de la boleta."""
-    _configurar_documento_base(doc, incluir_membrete=False)
+    """Configura una página Carta compacta sin franja tricolor en el pie."""
+    _configurar_documento_base(
+        doc,
+        incluir_membrete=False,
+        incluir_franja_pie=False,
+    )
     section = doc.sections[0]
-    section.top_margin = Cm(1.2)
-    section.bottom_margin = Cm(1.2)
+    section.top_margin = Cm(1.0)
+    section.bottom_margin = Cm(1.0)
     section.left_margin = Cm(1.54)
     section.right_margin = Cm(1.54)
     section.header_distance = Cm(0.5)
@@ -1075,10 +1117,10 @@ def _agregar_cuerpo_boleta_cualitativa(
         r.font.size = Pt(8.5)
         r.font.bold = True
 
-    # ---- Filas de criterios con altura fija de 0.55 cm ----
+    # ---- Filas de criterios; las filas vacías usan menos alto ----
     for row_idx, item in enumerate(filas_criterios, start=2):
         row = tabla_eval.rows[row_idx]
-        row.height = Cm(0.55)
+        row.height = Cm(0.55 if item['descripcion'] else 0.4)
         row.height_rule = WD_ROW_HEIGHT_RULE.EXACTLY
         cell_desc = row.cells[0]
         cell_desc.width = anchos_b[0]

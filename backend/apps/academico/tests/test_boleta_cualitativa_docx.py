@@ -339,10 +339,10 @@ class TestBoletaCualitativaDocx:
             assert id_table_positions == list(range(
                 id_table_positions[0], id_table_positions[0] + 3
             ))  # nosec B101
-            assert all(
-                round(row.height.cm, 2) == 0.55
+            assert [
+                round(row.height.cm, 2)
                 for row in doc.tables[3].rows[2:]
-            )  # nosec B101
+            ] == [0.55] + [0.4] * 7  # nosec B101
             assert round(doc.tables[4].rows[0].height.cm, 2) >= 1.6  # nosec B101
             assert len(doc.tables[5].rows) == 1  # nosec B101
             section = doc.sections[0]
@@ -350,16 +350,18 @@ class TestBoletaCualitativaDocx:
             assert round(section.page_height.cm, 2) == 27.94  # nosec B101
             assert round(section.left_margin.cm, 2) == 1.54  # nosec B101
             assert round(section.right_margin.cm, 2) == 1.54  # nosec B101
-            assert round(section.top_margin.cm, 2) == 1.2  # nosec B101
-            assert round(section.bottom_margin.cm, 2) == 1.2  # nosec B101
-            if reports_docx._ESCUDO_PATH.is_file():
+            assert round(section.top_margin.cm, 2) == 1.0  # nosec B101
+            assert round(section.bottom_margin.cm, 2) == 1.0  # nosec B101
+            assert not section.footer._element.xpath('.//w:drawing')  # nosec B101
+            assert not doc._element.body.xpath('.//w:br[@w:type="page"]')  # nosec B101
+            if reports_docx._ESCUDO_PLANTEL_PATH.is_file():
                 embedded_images = {
                     doc.part.related_parts[
                         shape._inline.graphic.graphicData.pic.blipFill.blip.embed
                     ].blob
                     for shape in doc.inline_shapes
                 }
-                assert reports_docx._ESCUDO_PATH.read_bytes() in embedded_images  # nosec B101
+                assert reports_docx._ESCUDO_PLANTEL_PATH.read_bytes() in embedded_images  # nosec B101
                 assert round(doc.inline_shapes[0].width.cm, 2) == 1.7  # nosec B101
 
     def test_descarga_boleta_docx_con_campos_legacy_nulos_no_falla(
@@ -553,7 +555,8 @@ class TestBoletasDescriptivasLote:
             for parrafo in doc.paragraphs
         ) == 2  # nosec B101
         assert doc._element.xml.count('w:type="page"') == 1  # nosec B101
-        if reports_docx._ESCUDO_PATH.is_file():
+        assert not doc.sections[0].footer._element.xpath('.//w:drawing')  # nosec B101
+        if reports_docx._ESCUDO_PLANTEL_PATH.is_file():
             assert len(doc.inline_shapes) == 2  # nosec B101
             escudos = {
                 doc.part.related_parts[
@@ -561,7 +564,7 @@ class TestBoletasDescriptivasLote:
                 ].blob
                 for shape in doc.inline_shapes
             }
-            assert reports_docx._ESCUDO_PATH.read_bytes() in escudos  # nosec B101
+            assert reports_docx._ESCUDO_PLANTEL_PATH.read_bytes() in escudos  # nosec B101
 
     def test_requiere_autenticacion_y_permiso_administrativo(
         self, api_client, tablas_legacy

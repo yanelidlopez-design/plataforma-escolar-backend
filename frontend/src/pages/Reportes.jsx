@@ -420,7 +420,7 @@ export default function Reportes() {
         <div className="mb-5">
           <h2 className="flex items-center gap-2 text-lg font-semibold text-gray-900">
             <GraduationCap className="h-5 w-5 text-indigo-600" />
-            Boletas Descriptivas por Lote (Word)
+            Boletas Descriptivas (Educación Primaria)
           </h2>
           <p className="mt-1 text-sm text-gray-500">
             Descarga un informe descriptivo en Word por cada estudiante activo del grupo seleccionado.
@@ -452,7 +452,7 @@ export default function Reportes() {
           </div>
           <div>
             <label htmlFor="boleta-grado" className="mb-1 block text-xs font-medium text-gray-700">
-              Grado (Educación Primaria)
+              Grado (1° a 6°, sin Preescolar)
             </label>
             <select
               id="boleta-grado"
@@ -544,7 +544,7 @@ export default function Reportes() {
             className="btn-primary flex w-full items-center justify-center gap-2 md:w-auto"
           >
             <FileDown className="h-4 w-4" />
-            {generandoBoletasLote ? 'Descargando...' : 'Descargar Boletas en Word (.docx)'}
+            {generandoBoletasLote ? 'Descargando...' : 'Exportar Boletas en Lote (Word .docx)'}
           </button>
         </div>
       </section>
