@@ -19,6 +19,7 @@ from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APIClient
 
+from apps.academico import reports_docx
 from apps.academico.models import (
     Alumnos,
     CriterioEvaluacion,
@@ -219,6 +220,65 @@ class TestBoletaCualitativaDocx:
             assert 'Sello' in texto_completo  # nosec B101
             assert 'Fecha de entrega:' in texto_completo  # nosec B101
             assert all(table.autofit is False for table in doc.tables)  # nosec B101
+            assert len(doc.tables) == 6  # nosec B101
+            assert [
+                (len(table.rows), len(table.columns))
+                for table in doc.tables
+            ] == [(1, 2), (1, 4), (3, 1), (10, 6), (1, 1), (1, 3)]  # nosec B101
+            assert [
+                round(column.width.cm, 2)
+                for column in doc.tables[0].columns
+            ] == [12.5, 6.0]  # nosec B101
+            assert [
+                round(column.width.cm, 2)
+                for column in doc.tables[1].columns
+            ] == [5.2, 2.8, 2.8, 7.7]  # nosec B101
+            assert [
+                round(column.width.cm, 2)
+                for column in doc.tables[3].columns
+            ] == [13.0, 1.1, 1.1, 1.1, 1.1, 1.1]  # nosec B101
+            assert [
+                round(column.width.cm, 2)
+                for column in doc.tables[5].columns
+            ] == [6.5, 5.5, 6.5]  # nosec B101
+            assert all(
+                not row.xpath('./w:tc/w:tcPr/w:gridSpan | ./w:tc/w:tcPr/w:vMerge')
+                for table in doc.tables
+                for row in table._tbl.tr_lst
+            )  # nosec B101
+            assert all(
+                len(row.tc_lst) == len(table.columns)
+                for table in doc.tables
+                for row in table._tbl.tr_lst
+            )  # nosec B101
+            body_elements = list(doc._element.body)
+            id_table_positions = [
+                body_elements.index(table._tbl) for table in doc.tables[:3]
+            ]
+            assert id_table_positions == list(range(
+                id_table_positions[0], id_table_positions[0] + 3
+            ))  # nosec B101
+            assert all(
+                round(row.height.cm, 2) == 0.55
+                for row in doc.tables[3].rows[2:]
+            )  # nosec B101
+            assert round(doc.tables[4].rows[0].height.cm, 2) >= 1.6  # nosec B101
+            assert len(doc.tables[5].rows) == 1  # nosec B101
+            section = doc.sections[0]
+            assert round(section.page_width.cm, 2) == 21.59  # nosec B101
+            assert round(section.page_height.cm, 2) == 27.94  # nosec B101
+            assert round(section.left_margin.cm, 2) == 1.54  # nosec B101
+            assert round(section.right_margin.cm, 2) == 1.54  # nosec B101
+            assert round(section.top_margin.cm, 2) == 1.2  # nosec B101
+            assert round(section.bottom_margin.cm, 2) == 1.2  # nosec B101
+            if reports_docx._ESCUDO_PATH.is_file():
+                embedded_images = {
+                    doc.part.related_parts[
+                        shape._inline.graphic.graphicData.pic.blipFill.blip.embed
+                    ].blob
+                    for shape in doc.inline_shapes
+                }
+                assert reports_docx._ESCUDO_PATH.read_bytes() in embedded_images  # nosec B101
 
     def test_descarga_boleta_docx_con_campos_legacy_nulos_no_falla(
         self, api_client, admin_user, tablas_academicas_boleta
