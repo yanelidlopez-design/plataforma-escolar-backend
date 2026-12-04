@@ -86,7 +86,7 @@ def esquema_completo_legacy(tablas_legacy):
     with connection.cursor() as cursor:
         cursor.execute('PRAGMA foreign_keys = OFF')
         for modelo in reversed(TABLAS_LEGACY_ADICIONALES):
-            cursor.execute(f'DELETE FROM "{modelo._meta.db_table}"')
+            cursor.execute(f'DELETE FROM "{modelo._meta.db_table}"')  # nosec B608
         cursor.execute('PRAGMA foreign_keys = ON')
 
 
