@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, useEffect } from 'react';
 import axios from 'axios';
+import { toast } from 'react-toastify';
 import axiosInstance from '../api/axiosInstance';
 
 const AuthContext = createContext(null);
@@ -22,11 +23,17 @@ export function AuthProvider({ children }) {
             headers: { Authorization: `Bearer ${token}` },
           });
           setUser(response.data);
+          if (response.data.rol === 'demo') {
+            localStorage.setItem('demo_mode', 'true');
+          } else {
+            localStorage.removeItem('demo_mode');
+          }
         }
       } catch (error) {
         // Token inválido o expirado
         localStorage.removeItem('access_token');
         localStorage.removeItem('refresh_token');
+        localStorage.removeItem('demo_mode');
         setToken(null);
         setUser(null);
       } finally {
@@ -37,6 +44,7 @@ export function AuthProvider({ children }) {
   }, [token]);
 
   const login = async ({ nombre_usuario, password }) => {
+    localStorage.removeItem('demo_mode');
     const response = await axios.post('/api/core/token/', {
       nombre_usuario,
       password,
@@ -53,9 +61,31 @@ export function AuthProvider({ children }) {
     return response.data;
   };
 
-  const logout = () => {
+  const loginDemo = async () => {
+    const response = await axios.post('/api/core/demo-login/');
+    localStorage.setItem('access_token', response.data.access);
+    localStorage.removeItem('refresh_token');
+    localStorage.setItem('demo_mode', 'true');
+    setToken(response.data.access);
+    setUser(response.data.user);
+    return response.data;
+  };
+
+  const logout = async () => {
+    const accessToken = localStorage.getItem('access_token');
+    try {
+      if (accessToken) {
+        await axios.post('/api/core/logout/', {}, {
+          headers: { Authorization: `Bearer ${accessToken}` },
+        });
+      }
+    } catch {
+      toast.error('No se pudo invalidar la sesión en el servidor.');
+    }
+
     localStorage.removeItem('access_token');
     localStorage.removeItem('refresh_token');
+    localStorage.removeItem('demo_mode');
     setToken(null);
     setUser(null);
   };
@@ -65,6 +95,7 @@ export function AuthProvider({ children }) {
     token,
     isAuthenticated: !!token,
     login,
+    loginDemo,
     logout,
     loading,
   };

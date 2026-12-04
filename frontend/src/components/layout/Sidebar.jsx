@@ -24,6 +24,7 @@ import PasswordChangeModal from '../common/PasswordChangeModal';
  */
 export default function Sidebar({
   isCollapsed,
+  isDemo,
   setIsCollapsed,
   isMobileOpen,
   setIsMobileOpen,
@@ -58,7 +59,9 @@ export default function Sidebar({
       <aside
         onMouseEnter={onMouseEnter}
         onMouseLeave={onMouseLeave}
-        className={`fixed inset-y-0 left-0 z-30 flex h-screen flex-col border-r border-gray-800 bg-gray-900 text-white shadow-sidebar transition-all duration-300 ease-in-out ${
+        className={`fixed left-0 z-30 flex flex-col border-r border-gray-800 bg-gray-900 text-white shadow-sidebar transition-all duration-300 ease-in-out ${
+          isDemo ? 'top-10 bottom-0 h-auto' : 'inset-y-0 h-screen'
+        } ${
           isCollapsed ? 'w-20' : 'w-72'
         } ${isMobileOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}`}
       >
@@ -124,18 +127,20 @@ export default function Sidebar({
         </nav>
 
         <div className="p-3 border-t border-gray-800">
-          <button
-            type="button"
-            onClick={() => {
-              setIsMobileOpen(false);
-              setPasswordModalOpen(true);
-            }}
-            className="mb-1 w-full flex items-center px-3 py-2.5 text-sm font-medium text-gray-400 hover:text-white hover:bg-gray-800 rounded-lg transition-colors"
-            title={isCollapsed ? 'Cambiar contraseña' : undefined}
-          >
-            <KeyRound className="w-4 h-4 mr-3 shrink-0" />
-            {!isCollapsed && <span className="whitespace-nowrap">Cambiar contraseña</span>}
-          </button>
+          {!isDemo && (
+            <button
+              type="button"
+              onClick={() => {
+                setIsMobileOpen(false);
+                setPasswordModalOpen(true);
+              }}
+              className="mb-1 w-full flex items-center px-3 py-2.5 text-sm font-medium text-gray-400 hover:text-white hover:bg-gray-800 rounded-lg transition-colors"
+              title={isCollapsed ? 'Cambiar contraseña' : undefined}
+            >
+              <KeyRound className="w-4 h-4 mr-3 shrink-0" />
+              {!isCollapsed && <span className="whitespace-nowrap">Cambiar contraseña</span>}
+            </button>
+          )}
           <button
             type="button"
             onClick={logout}
@@ -147,7 +152,7 @@ export default function Sidebar({
         </div>
       </aside>
       <PasswordChangeModal
-        isOpen={passwordModalOpen}
+        isOpen={!isDemo && passwordModalOpen}
         onClose={() => setPasswordModalOpen(false)}
       />
     </>

@@ -1,5 +1,6 @@
 from rest_framework import permissions
 from django.utils import timezone
+import re
 
 from apps.academico.models import PeriodoCalificacion
 
@@ -75,11 +76,19 @@ class EsAdministrador(permissions.BasePermission):
 
     def has_permission(self, request, view):
         rol = obtener_rol_usuario(request.user)
-        return rol == 'admin'
+        if rol == 'admin':
+            return True
+        return (
+            rol == 'demo'
+            and request.method in permissions.SAFE_METHODS
+            and re.fullmatch(
+                r'/api/core/(?:periodos|niveles|grados|secciones|turnos)(?:/\d+)?/?',
+                request.path_info,
+            ) is not None
+        )
 
     def has_object_permission(self, request, view, obj):
-        rol = obtener_rol_usuario(request.user)
-        return rol == 'admin'
+        return self.has_permission(request, view)
 
 
 class IsAuthenticatedOrReadOnly(permissions.BasePermission):

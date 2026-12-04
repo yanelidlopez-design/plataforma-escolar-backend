@@ -1,4 +1,11 @@
+import { toast } from 'react-toastify';
+
 export async function downloadFile(response, fallbackFilename) {
+  if (response.headers['x-demo-mode'] === 'read-only') {
+    toast.info('No hay datos reales disponibles para exportar en modo exhibición.');
+    return;
+  }
+
   const blob = response.data;
   if (blob.type?.includes('application/json')) {
     const body = JSON.parse(await blob.text());

@@ -27,6 +27,7 @@ from .views import (
     calificacion_publica_estudiantes,
     calificacion_publica_guardar,
     calificacion_publica_crear_criterio,
+    demo_login,
 )
 
 router = DefaultRouter()
@@ -44,6 +45,7 @@ router.register(r'calificacion-publica', CalificacionPublicaEnlaceViewSet, basen
 
 urlpatterns = [
     path('token/', CustomTokenObtainPairView.as_view()),
+    path('demo-login/', demo_login, name='demo_login'),
     path('logout/', custom_token_logout),
     path('password-reset/request/', solicitar_restauracion_contrasena, name='solicitar-restauracion-contrasena'),
     path('password-reset/confirm/', confirmar_restauracion_contrasena, name='confirmar-restauracion-contrasena'),

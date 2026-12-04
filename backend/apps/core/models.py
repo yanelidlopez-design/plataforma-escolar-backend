@@ -172,6 +172,7 @@ class Usuarios(models.Model):
         ('directivo', 'Directivo'),
         ('secretaria', 'Secretaria'),
         ('alumno', 'Alumno'),
+        ('demo', 'Modo Exhibición'),
     ]
 
     id_usuario = models.AutoField(primary_key=True, db_column='id_usuario')

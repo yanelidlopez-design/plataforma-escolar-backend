@@ -25,6 +25,7 @@ from .models import (
     NivelesEducativos, Turnos, GradosAcademicos, Secciones, Usuarios,
     BuzonSoporte, CalificacionPublicaEnlace,
 )
+from .demo import DemoUserConfigurationError, ensure_demo_user
 from apps.personal.models import RegistroPublicoPersonal, Profesores
 from apps.personal.services import PersonalService
 from apps.academico.models import (
@@ -162,6 +163,50 @@ class CustomTokenObtainPairView(TokenObtainPairView):
             max_age=60 * 15,  # 15 minutes (same as JWT access token lifetime)
         )
         return response
+
+
+@swagger_auto_schema(method='post', tags=['Authentication'])
+@api_view(['POST'])
+@authentication_classes([])
+@permission_classes([permissions.AllowAny])
+@throttle_classes([PublicFormThrottle])
+def demo_login(request):
+    """Emite una sesión limitada para el modo de exhibición público."""
+    try:
+        usuario = ensure_demo_user()
+    except DemoUserConfigurationError:
+        logger.exception('No se pudo habilitar la sesión de exhibición.')
+        return Response(
+            {'detail': 'El modo de exhibición no está disponible temporalmente.'},
+            status=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+    if not usuario.activo:
+        return Response(
+            {'detail': 'El modo de exhibición no está disponible temporalmente.'},
+            status=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+
+    refresh = RefreshToken.for_user(usuario)
+    refresh['rol'] = 'demo'
+    access = str(refresh.access_token)
+    response = Response({
+        'access': access,
+        'user': {
+            'nombre_usuario': usuario.nombre_usuario,
+            'id_usuario': usuario.id_usuario,
+            'activo': usuario.activo,
+            'rol': usuario.rol,
+        },
+    })
+    response.set_cookie(
+        'access_token',
+        access,
+        httponly=True,
+        secure=not settings.DEBUG,
+        samesite='Lax',
+        max_age=60 * 15,
+    )
+    return response
 
 
 @swagger_auto_schema(method='post', tags=['Authentication'])

@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { toast } from 'react-toastify';
 import { reportarErrorSistema } from './buzon';
 
 /**
@@ -46,6 +47,13 @@ axiosInstance.interceptors.response.use(
   (response) => response,
   async (error) => {
     const request = error.config;
+
+    if (
+      error.response?.status === 403
+      && error.response?.data?.detail === 'Modo Exhibición: esta función es solo de lectura para demostración.'
+    ) {
+      toast.info(error.response.data.detail);
+    }
 
     // --- Manejo de errores 500: reporte silencioso al buzón de soporte ---
     if (

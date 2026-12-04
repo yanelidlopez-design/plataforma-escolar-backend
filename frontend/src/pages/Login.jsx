@@ -11,7 +11,8 @@ export default function Login() {
   const [credentials, setCredentials] = useState({ nombre_usuario: '', password: '' });
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const { login } = useAuth();
+  const [demoLoading, setDemoLoading] = useState(false);
+  const { login, loginDemo } = useAuth();
   const navigate = useNavigate();
 
   const handleSubmit = async (e) => {
@@ -25,6 +26,22 @@ export default function Login() {
       setError('Usuario o contraseña incorrectos.');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleDemoLogin = async () => {
+    setDemoLoading(true);
+    setError('');
+    try {
+      await loginDemo();
+      navigate('/admin/dashboard');
+    } catch (err) {
+      setError(
+        err.response?.data?.detail
+        || 'No se pudo iniciar el modo de exhibición. Intente nuevamente.',
+      );
+    } finally {
+      setDemoLoading(false);
     }
   };
 
@@ -91,6 +108,14 @@ export default function Login() {
               className="btn-primary w-full py-2"
             >
               {loading ? 'Ingresando...' : 'Iniciar sesión'}
+            </button>
+            <button
+              type="button"
+              onClick={handleDemoLogin}
+              disabled={demoLoading}
+              className="w-full rounded-md border border-primary-200 bg-white py-2 text-sm font-medium text-primary-700 transition hover:bg-primary-50 disabled:cursor-wait disabled:opacity-60"
+            >
+              {demoLoading ? 'Abriendo demostración...' : 'Ver Demostración (Modo Exhibición)'}
             </button>
             <div className="text-center text-sm">
               <Link

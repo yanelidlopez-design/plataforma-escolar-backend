@@ -52,6 +52,7 @@ Configura como mínimo:
 - `ALLOWED_HOSTS`: dominios públicos separados por comas.
 - `CSRF_TRUSTED_ORIGINS`: orígenes HTTPS separados por comas.
 - `CORS_ALLOWED_ORIGINS`: orígenes del navegador permitidos, separados por comas.
+- `DEMO_USER_PASSWORD` y `DEMO_USER_EMAIL`: credenciales de la cuenta de exhibición; configura una contraseña propia en producción. La cuenta demo permite explorar la interfaz en modo solo lectura y no muestra datos operativos reales.
 
 Configura también las variables SMTP (`EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS`) si se enviarán correos. No uses las credenciales de `.env.example` en producción.
 

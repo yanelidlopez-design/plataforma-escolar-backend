@@ -80,6 +80,7 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    'apps.core.middleware.DemoModeMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
@@ -224,6 +225,9 @@ SIMPLE_JWT = {
     ),
     'AUTH_HEADER_TYPES': ('Bearer',),
 }
+
+DEMO_USER_PASSWORD = env('DEMO_USER_PASSWORD', default='Demo2026*')
+DEMO_USER_EMAIL = env('DEMO_USER_EMAIL', default='demo@demo.invalid')
 
 # CORS_ALLOWED_ORIGINS: Lee desde variable de entorno como string separado por comas
 # Ejemplo: CORS_ALLOWED_ORIGINS=http://localhost:3000,https://tufrontend.com
