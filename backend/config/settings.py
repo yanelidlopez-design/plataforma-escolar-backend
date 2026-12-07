@@ -39,29 +39,17 @@ if not SECRET_KEY:
 # Si no está definido, el webhook rechaza todas las peticiones con 403.
 WEBHOOK_SECRET_TOKEN = env('WEBHOOK_SECRET_TOKEN', default='')
 
-
-def _parse_allowed_hosts(raw_hosts: str, debug: bool) -> list[str]:
-    hosts = [host.strip() for host in raw_hosts.split(',') if host.strip()]
-    if not debug and not hosts:
-        raise ImproperlyConfigured('ALLOWED_HOSTS debe configurarse en producción.')
-    if not debug and any('://' in host or '/' in host for host in hosts):
-        raise ImproperlyConfigured(
-            'ALLOWED_HOSTS debe contener nombres de host sin esquema ni ruta, '
-            'por ejemplo plataforma-ejemplo.com.'
-        )
-    if not debug and any('*' in host for host in hosts):
-        raise ImproperlyConfigured(
-            'ALLOWED_HOSTS no admite comodines en producción; configura los nombres '
-            'de host explícitos. Django admite ".ejemplo.com" para sus subdominios.'
-        )
-    if debug:
-        hosts.extend(
-            host for host in ('localhost', '127.0.0.1', 'web') if host not in hosts
-        )
-    return hosts
-
-
-ALLOWED_HOSTS = _parse_allowed_hosts(env('ALLOWED_HOSTS', default=''), DEBUG)
+# ALLOWED_HOSTS: Lee desde variable de entorno como string separado por comas
+# Ejemplo: ALLOWED_HOSTS=localhost,127.0.0.1,tudominio.com
+allowed_hosts_str = env('ALLOWED_HOSTS', default='')
+ALLOWED_HOSTS = [host.strip() for host in allowed_hosts_str.split(',') if host.strip()] if allowed_hosts_str else []
+if not DEBUG and not ALLOWED_HOSTS:
+    raise ImproperlyConfigured('ALLOWED_HOSTS debe configurarse en producción.')
+# Permite las comprobaciones internas del servicio y el acceso local de desarrollo.
+if DEBUG:
+    ALLOWED_HOSTS.extend(
+        host for host in ('localhost', '127.0.0.1', 'web') if host not in ALLOWED_HOSTS
+    )
 
 INSTALLED_APPS = [
     'django.contrib.admin',
@@ -243,34 +231,10 @@ SIMPLE_JWT = {
 DEMO_USER_PASSWORD = env('DEMO_USER_PASSWORD', default='Demo2026*')
 DEMO_USER_EMAIL = env('DEMO_USER_EMAIL', default='demo@demo.invalid')
 
-
-def _parse_http_origins(variable_name: str, raw_origins: str) -> list[str]:
-    origins = [
-        origin.strip().rstrip('/')
-        for origin in raw_origins.split(',')
-        if origin.strip()
-    ]
-    for origin in origins:
-        parsed_origin = urlparse(origin)
-        if (
-            '*' in origin
-            or parsed_origin.scheme not in ('http', 'https')
-            or not parsed_origin.netloc
-            or parsed_origin.path
-            or parsed_origin.query
-            or parsed_origin.fragment
-        ):
-            raise ImproperlyConfigured(
-                f'{variable_name} debe contener orígenes HTTP(S) explícitos '
-                'separados por comas, por ejemplo https://api.ejemplo.com.'
-            )
-    return origins
-
-
-CORS_ALLOWED_ORIGINS = _parse_http_origins(
-    'CORS_ALLOWED_ORIGINS',
-    env('CORS_ALLOWED_ORIGINS', default=''),
-)
+# CORS_ALLOWED_ORIGINS: Lee desde variable de entorno como string separado por comas
+# Ejemplo: CORS_ALLOWED_ORIGINS=http://localhost:3000,https://tufrontend.com
+cors_origins_str = env('CORS_ALLOWED_ORIGINS', default='')
+CORS_ALLOWED_ORIGINS = [origin.strip() for origin in cors_origins_str.split(',') if origin.strip()] if cors_origins_str else []
 # Agregar orígenes por defecto solo en desarrollo local.
 if DEBUG and not CORS_ALLOWED_ORIGINS:
     CORS_ALLOWED_ORIGINS = [
@@ -286,10 +250,10 @@ CORS_ALLOW_CREDENTIALS = True
 # evitar rechazos de CORS en navegadores con credenciales (cookies/token).
 # CORS_ALLOW_ALL_ORIGINS = True
 
-CSRF_TRUSTED_ORIGINS = _parse_http_origins(
-    'CSRF_TRUSTED_ORIGINS',
-    env('CSRF_TRUSTED_ORIGINS', default=''),
-)
+csrf_origins_str = env('CSRF_TRUSTED_ORIGINS', default='')
+CSRF_TRUSTED_ORIGINS = [
+    origin.strip() for origin in csrf_origins_str.split(',') if origin.strip()
+]
 if not DEBUG and not CSRF_TRUSTED_ORIGINS:
     raise ImproperlyConfigured('CSRF_TRUSTED_ORIGINS debe configurarse en producción.')
 

@@ -44,52 +44,17 @@ Para detener los contenedores, usa `docker compose down`. Los datos de MariaDB p
 
 ## Variables de entorno de producción
 
-Para SnapDeploy con el dominio
-`plataforma-escolar-backend-ed030.containers.snapdeploy.app`, configura estas
-variables. Los valores entre `<...>` son datos que debes copiar de Layerbase o
-generar; no son valores literales. No compartas ni subas los secretos al repositorio.
+Configura como mínimo:
 
-```dotenv
-DEBUG=0
-DJANGO_SECRET_KEY=<clave-aleatoria-larga-y-privada>
-ALLOWED_HOSTS=plataforma-escolar-backend-ed030.containers.snapdeploy.app
-CSRF_TRUSTED_ORIGINS=https://plataforma-escolar-backend-ed030.containers.snapdeploy.app
-CORS_ALLOWED_ORIGINS=https://plataforma-escolar-backend-ed030.containers.snapdeploy.app
-DB_NAME=<nombre-de-base-de-datos-de-Layerbase>
-DB_USER=<usuario-de-Layerbase>
-DB_PASSWORD=<contrasena-de-Layerbase>
-DB_HOST=<host-publico-de-Layerbase>
-DB_PORT=<puerto-publico-de-Layerbase>
-DB_SSL_MODE=REQUIRED
-DEMO_USER_EMAIL=<correo-para-la-cuenta-demo>
-DEMO_USER_PASSWORD=<contrasena-unica-para-la-cuenta-demo>
-```
+- `DATABASE_URL`: URL de MariaDB accesible desde el contenedor (por ejemplo, `mariadb://usuario:clave@host:3306/plataforma`).
+- `DJANGO_SECRET_KEY`: clave aleatoria larga y privada.
+- `DEBUG=0`.
+- `ALLOWED_HOSTS`: dominios públicos separados por comas.
+- `CSRF_TRUSTED_ORIGINS`: orígenes HTTPS separados por comas.
+- `CORS_ALLOWED_ORIGINS`: orígenes del navegador permitidos, separados por comas.
+- `DEMO_USER_PASSWORD` y `DEMO_USER_EMAIL`: credenciales de la cuenta de exhibición; configura una contraseña propia en producción. La cuenta demo permite explorar la interfaz en modo solo lectura y no muestra datos operativos reales.
 
-Obtén `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST` y `DB_PORT` de los datos de
-conexión de MariaDB en Layerbase. También puedes usar `DATABASE_URL` en vez de las
-cinco variables `DB_*`; no configures ambos métodos a la vez. En ese caso, usa la
-URL externa de Layerbase y codifica en formato URL los caracteres especiales de la
-contraseña, por ejemplo `DATABASE_URL=mariadb://<usuario>:<contrasena-codificada>@<host>:<puerto>/<base>?ssl-mode=REQUIRED`.
-
-`ALLOWED_HOSTS` contiene nombres de host, sin esquema ni ruta; no uses `*` en
-producción. Django permite el formato `.ejemplo.com` para aceptar ese dominio y
-sus subdominios, pero `snapdeploy.app` es un dominio compartido: usa el hostname
-exacto de tu servicio en vez de permitir todos los subdominios de SnapDeploy.
-`CORS_ALLOWED_ORIGINS` y `CSRF_TRUSTED_ORIGINS` son orígenes completos con
-`https://`, separados por comas si hay más de uno. No uses `*`.
-
-`DEMO_USER_EMAIL` y `DEMO_USER_PASSWORD` son recomendables para reemplazar los
-valores de demostración predeterminados; esa cuenta solo debe usarse con datos de
-exhibición. `WEBHOOK_SECRET_TOKEN` solo hace falta si se habilita el webhook de
-Google Forms. Las variables SMTP (`EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`,
-`EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS`) solo son necesarias si se enviarán correos.
-En producción, HTTPS y las cookies seguras ya quedan habilitados por defecto.
-
-El entrypoint ejecuta `ensure_legacy_schema` antes de las migraciones. Ese comando
-está incluido en el backend de la imagen; `KeyError: 'ensure_legacy_schema'` no lo
-produce la validación de `ALLOWED_HOSTS`. Si persiste, comprueba el traceback
-completo y que SnapDeploy esté ejecutando una imagen recién construida desde este
-repositorio, no una etiqueta o revisión anterior.
+Configura también las variables SMTP (`EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS`) si se enviarán correos. No uses las credenciales de `.env.example` en producción.
 
 ## Deploy en Render
 
