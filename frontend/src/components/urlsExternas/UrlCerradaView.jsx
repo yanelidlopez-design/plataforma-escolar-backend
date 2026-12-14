@@ -1,5 +1,6 @@
-import { useParams } from 'react-router-dom';
-import { ShieldAlert, Clock, Link, Home } from 'lucide-react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { ShieldAlert, ArrowLeft } from 'lucide-react';
+import { clearStoredAuth } from '../../utils/authSession';
 
 /**
  * UrlCerradaView - Vista pública limpia que se renderiza cuando una URL externa
@@ -10,6 +11,12 @@ import { ShieldAlert, Clock, Link, Home } from 'lucide-react';
  */
 export default function UrlCerradaView() {
   const { slug } = useParams();
+  const navigate = useNavigate();
+
+  const irAlLogin = () => {
+    clearStoredAuth();
+    navigate('/login', { replace: true });
+  };
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-gray-50 px-4">
@@ -20,30 +27,20 @@ export default function UrlCerradaView() {
           </div>
 
           <h1 className="text-2xl font-bold text-gray-900 mb-3">
-            Este formulario se encuentra cerrado temporalmente
+            Enlace no disponible
           </h1>
 
           <p className="text-gray-600 mb-6">
-            El formulario de{" "}
-            <span className="font-medium text-gray-900">{slug || 'este enlace'}</span>{" "}
-            actualmente no está disponible. Puede estar desactivado por el administrador
-            o haber alcanzado su fecha de expiración.
+            Este enlace ha vencido o no es válido. Comuníquese con la dirección del plantel para solicitar un nuevo enlace.
           </p>
 
-          <div className="flex flex-col sm:flex-row gap-3 justify-center">
-            <button
-              onClick={() => window.history.back()}
-              className="btn-secondary flex items-center gap-2"
-            >
-              <Clock className="w-4 h-4" /> Volver atrás
-            </button>
-            <a
-              href="/admin/dashboard/configuracion-urls"
-              className="btn-primary flex items-center gap-2"
-            >
-              <Link className="w-4 h-4" /> Ir al panel de configuración
-            </a>
-          </div>
+          <button
+            type="button"
+            onClick={irAlLogin}
+            className="btn-primary inline-flex items-center gap-2"
+          >
+            <ArrowLeft className="w-4 h-4" /> Ir al inicio de sesión
+          </button>
         </div>
       </div>
     </div>

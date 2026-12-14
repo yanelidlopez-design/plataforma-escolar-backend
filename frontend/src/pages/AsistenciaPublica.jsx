@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import UrlCerradaView from '../components/urlsExternas/UrlCerradaView';
+import PublicLayout from '../components/layout/PublicLayout';
 import {
   getAsistenciaPublicaToken,
   getGruposAsistenciaPublica,
@@ -285,53 +286,28 @@ export default function AsistenciaPublica() {
     return <UrlCerradaView mensaje={errorValidacion} />;
   }
 
+  const nombreInstitucion = enlaceConfig.nombre_institucion || 'Registro de Asistencia Diaria';
+  const badgeActivo = (
+    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">
+      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+      Enlace Activo
+    </span>
+  );
+  const fechaActual = (
+    <div className="flex items-center gap-1.5 text-xs text-slate-600 bg-slate-100 px-3 py-1.5 rounded-lg border border-slate-200">
+      <Calendar className="w-3.5 h-3.5 text-slate-500" />
+      <span className="capitalize">{fechaLegible}</span>
+    </div>
+  );
+
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-800 antialiased pb-20">
-      {/* Encabezado Principal */}
-      <header className="bg-white border-b border-slate-200 sticky top-0 z-20 shadow-xs">
-        <div className="max-w-4xl mx-auto px-4 py-3.5 sm:py-4 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-sm shrink-0">
-              <School className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-semibold uppercase tracking-wider text-blue-600 bg-blue-50 px-2 py-0.5 rounded-full border border-blue-100">
-                  Pase de Asistencia
-                </span>
-                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-                  Enlace Activo
-                </span>
-              </div>
-              <h1 className="text-base sm:text-lg font-bold text-slate-900 truncate mt-0.5">
-                {enlaceConfig.nombre_institucion || 'Registro de Asistencia Diaria'}
-              </h1>
-            </div>
-          </div>
-
-          <div className="hidden sm:flex items-center gap-1.5 text-xs text-slate-600 bg-slate-100 px-3 py-1.5 rounded-lg border border-slate-200">
-            <Calendar className="w-3.5 h-3.5 text-slate-500" />
-            <span className="capitalize">{fechaLegible}</span>
-          </div>
-        </div>
-
-        {/* Sub-barra de fecha en móviles */}
-        <div className="sm:hidden px-4 py-1.5 bg-slate-100 border-t border-slate-200 flex items-center justify-between text-xs text-slate-600">
-          <span className="flex items-center gap-1.5 capitalize truncate">
-            <Calendar className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-            {fechaLegible}
-          </span>
-          {grupoSeleccionado && (
-            <span className="font-semibold text-blue-700 truncate ml-2">
-              {grupoSeleccionado.grado} {grupoSeleccionado.seccion}
-            </span>
-          )}
-        </div>
-      </header>
-
-      {/* Contenido Principal */}
-      <main className="max-w-4xl mx-auto px-4 py-6">
+    <PublicLayout
+      subtitle="PASE DE ASISTENCIA"
+      institutionName={nombreInstitucion}
+      badge={badgeActivo}
+      rightContent={fechaActual}
+    >
+      <div className="text-slate-800 antialiased pb-20">
         {/* Banner de Confirmación de Guardado */}
         {guardadoExitoso && (
           <div className="mb-6 p-4 sm:p-5 bg-emerald-50 border border-emerald-200 rounded-2xl shadow-xs">
@@ -657,7 +633,7 @@ export default function AsistenciaPublica() {
             )}
           </section>
         )}
-      </main>
-    </div>
+      </div>
+    </PublicLayout>
   );
 }

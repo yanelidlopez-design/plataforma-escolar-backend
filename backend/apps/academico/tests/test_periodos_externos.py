@@ -316,7 +316,7 @@ def test_inscripcion_externa_switch_apagado(api_client, periodo_desactivado, tab
 
     assert response.status_code == status.HTTP_400_BAD_REQUEST  # nosec B101
     assert response.data['success'] is False  # nosec B101
-    assert 'concluido' in response.data['error'] or 'deshabilitado' in response.data['error']  # nosec B101
+    assert 'Este enlace ha vencido o no es válido.' in response.data['error']  # nosec B101
 
 
 # ---------------------------------------------------------------------------
@@ -340,7 +340,7 @@ def test_inscripcion_externa_token_invalido(api_client, tablas_legacy):
 
     assert response.status_code == status.HTTP_403_FORBIDDEN  # nosec B101
     assert response.data['success'] is False  # nosec B101
-    assert response.data['error'] == 'Acceso denegado.'  # nosec B101
+    assert 'Este enlace ha vencido o no es válido.' in response.data['error']  # nosec B101
 
 
 # ---------------------------------------------------------------------------

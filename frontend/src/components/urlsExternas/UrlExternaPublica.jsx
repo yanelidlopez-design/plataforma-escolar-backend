@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
-import { ShieldAlert, Clock, Link, Home, CheckCircle, AlertCircle } from 'lucide-react';
+import { useParams } from 'react-router-dom';
+import { Clock, Link, CheckCircle, AlertCircle } from 'lucide-react';
 import UrlCerradaView from './UrlCerradaView';
 import { getUrlExternaPublica } from '../../api/urlsExternas';
 
@@ -20,7 +20,6 @@ export default function UrlExternaPublica() {
   const { slug, token } = useParams();
   // Support both /externo/:slug and /inscripcion-externa/:token routes
   const tokenValue = slug || token;
-  const navigate = useNavigate();
   const [urlExterna, setUrlExterna] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -91,12 +90,6 @@ export default function UrlExternaPublica() {
             >
               <Link className="w-4 h-4" /> Abrir formulario
             </button>
-            <a
-              href="/admin/dashboard/configuracion-urls"
-              className="btn-secondary flex items-center gap-2"
-            >
-              <Home className="w-4 h-4" /> Panel de configuración
-            </a>
           </div>
 
           <div className="mt-6 pt-6 border-t border-gray-200">

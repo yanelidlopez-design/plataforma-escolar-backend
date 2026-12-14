@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import {
   AlertCircle, ArrowLeft, Briefcase, Check, Clock, RotateCcw, Save, School, User,
 } from 'lucide-react';
@@ -8,6 +8,8 @@ import {
   registrarPersonalPublico,
   validarTokenRegistroPersonal,
 } from '../api/registroPublicoPersonal';
+import { clearStoredAuth } from '../utils/authSession';
+import PublicLayout from '../components/layout/PublicLayout';
 
 const CARGOS_ANTERIORES = {
   'Profesor / Docente': { value: 'Profesor', label: 'Profesor' },
@@ -176,6 +178,7 @@ function valorResumen(value) {
 
 export default function RegistroPersonalPublico() {
   const { token } = useParams();
+  const navigate = useNavigate();
   const [verificando, setVerificando] = useState(true);
   const [enlaceConfig, setEnlaceConfig] = useState(null);
   const [errorValidacion, setErrorValidacion] = useState('');
@@ -328,17 +331,21 @@ export default function RegistroPersonalPublico() {
   }
 
   if (!enlaceConfig || !enlaceConfig.activo || errorValidacion) {
+    const irAlLogin = () => {
+      clearStoredAuth();
+      navigate('/login', { replace: true });
+    };
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-8">
         <div className="w-full max-w-md rounded-2xl border border-slate-100 bg-white p-8 text-center shadow-lg">
           <AlertCircle className="mx-auto mb-5 h-12 w-12 text-rose-600" />
           <h1 className="mb-2 text-2xl font-bold text-slate-800">Enlace no disponible</h1>
           <p className="mb-6 text-slate-600">
-            {errorValidacion || 'Este enlace está cerrado o no es válido.'}
+            Este enlace ha vencido o no es válido. Comuníquese con la dirección del plantel para solicitar un nuevo enlace.
           </p>
-          <Link to="/" className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-6 py-3 font-medium text-white hover:bg-blue-700">
-            <ArrowLeft className="h-4 w-4" /> Volver al inicio
-          </Link>
+          <button type="button" onClick={irAlLogin} className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-6 py-3 font-medium text-white hover:bg-blue-700">
+            <ArrowLeft className="h-4 w-4" /> Ir al inicio de sesión
+          </button>
         </div>
       </div>
     );
@@ -360,23 +367,11 @@ export default function RegistroPersonalPublico() {
     return Array.isArray(error) ? error.join(' ') : String(error || '');
   };
 
-  return (
-    <div className="min-h-screen bg-slate-50 pb-16 text-slate-800">
-      <header className="sticky top-0 z-20 border-b border-slate-200 bg-white shadow-sm">
-        <div className="mx-auto flex max-w-5xl items-center gap-3 px-4 py-4">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white">
-            <User className="h-5 w-5" />
-          </div>
-          <div className="min-w-0">
-            <p className="text-xs font-semibold uppercase tracking-wide text-indigo-600">Registro público</p>
-            <h1 className="truncate text-lg font-bold text-slate-900">
-              {enlaceConfig.nombre_institucion || 'Registro de Personal Institucional'}
-            </h1>
-          </div>
-        </div>
-      </header>
+  const nombreInstitucion = enlaceConfig.nombre_institucion || 'Registro de Personal Institucional';
 
-      <main className="mx-auto max-w-4xl space-y-6 px-4 py-6">
+  return (
+    <PublicLayout subtitle="REGISTRO PÚBLICO" institutionName={nombreInstitucion}>
+      <div className="space-y-6">
         {registroResultado ? (
           <section className="rounded-2xl border border-emerald-200 bg-white p-5 shadow-sm sm:p-7">
             <div className="mb-6 flex items-start gap-3">
@@ -436,7 +431,7 @@ export default function RegistroPersonalPublico() {
           </section>
         ) : (
           <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-            <div className="bg-gradient-to-r from-indigo-900 to-indigo-800 p-5 text-white sm:p-6">
+            <div className="bg-[#0284C7] p-5 text-white sm:p-6">
               <div className="flex items-center gap-3">
                 <School className="h-7 w-7" />
                 <div>
@@ -567,10 +562,7 @@ export default function RegistroPersonalPublico() {
             </form>
           </section>
         )}
-      </main>
-      <footer className="mx-auto flex max-w-4xl flex-wrap items-center justify-center gap-2 px-4 text-xs text-slate-500">
-        <span>Formulario público institucional protegido por token.</span>
-      </footer>
-    </div>
+      </div>
+    </PublicLayout>
   );
 }
