@@ -16,12 +16,28 @@ import AsistenciaPublica from './pages/AsistenciaPublica';
 import RegistroPersonalPublico from './pages/RegistroPersonalPublico';
 import CalificacionPublica from './pages/CalificacionPublica';
 import UrlExternaPublica from './components/urlsExternas/UrlExternaPublica';
+import { getValidStoredAccessToken } from './utils/authSession';
 
 /**
  * App - Componente raíz con las rutas de la aplicación.
  * - Rutas públicas: /login, /recuperar-contrasena, /inscripcion-externa/:token, /asistencia-publica/:token
  * - Rutas protegidas: /admin/dashboard/* (requieren autenticación JWT)
  */
+function ProtectedRoute({ children }) {
+  const { isAuthenticated, loading } = useAuth();
+
+  if (loading) {
+    return null;
+  }
+
+  const accessToken = getValidStoredAccessToken();
+  if (!accessToken || !isAuthenticated) {
+    return <Navigate to="/login" replace />;
+  }
+
+  return children;
+}
+
 function App() {
   const { isAuthenticated, loading } = useAuth();
 
@@ -47,9 +63,7 @@ function App() {
       {/* Rutas protegidas del panel admin bajo /admin/dashboard/* */}
       <Route
         path="/admin/dashboard/*"
-        element={
-          isAuthenticated ? <AdminLayout /> : <Navigate to="/login" replace />
-        }
+        element={<ProtectedRoute><AdminLayout /></ProtectedRoute>}
       >
         <Route index element={<Dashboard />} />
         <Route path="alumnos" element={<Alumnos />} />

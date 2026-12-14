@@ -17,6 +17,7 @@ import {
   List,
 } from 'lucide-react';
 import PasswordChangeModal from '../common/PasswordChangeModal';
+import LogoSistema from '../LogoSistema';
 
 /**
  * Sidebar - Barra lateral colapsable con diseño oscuro (estilo referencia).
@@ -87,19 +88,7 @@ export default function Sidebar({
           >
             <ChevronLeft className="w-5 h-5" />
           </button>
-          {!isCollapsed && (
-            <div className="ml-3 flex-1 min-w-0">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 bg-primary-600 rounded-lg flex items-center justify-center">
-                  <span className="text-white font-bold text-sm">PE</span>
-                </div>
-                <div className="min-w-0">
-                  <h1 className="text-sm font-bold text-white leading-tight">Plataforma Escolar</h1>
-                  <p className="text-[10px] text-gray-400 leading-tight">Panel Administrativo</p>
-                </div>
-              </div>
-            </div>
-          )}
+          <LogoSistema variant="sidebar" collapsed={isCollapsed} />
         </div>
 
         <nav className="flex-1 py-4 overflow-y-auto">

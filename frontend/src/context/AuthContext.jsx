@@ -2,6 +2,7 @@ import { createContext, useContext, useState, useEffect } from 'react';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import axiosInstance from '../api/axiosInstance';
+import { clearStoredAuth, getValidStoredAccessToken } from '../utils/authSession';
 
 const AuthContext = createContext(null);
 
@@ -11,7 +12,7 @@ const AuthContext = createContext(null);
  */
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
-  const [token, setToken] = useState(localStorage.getItem('access_token') || null);
+  const [token, setToken] = useState(() => getValidStoredAccessToken());
   const [loading, setLoading] = useState(true);
 
   // Verificar si el token es válido al montar
@@ -31,9 +32,7 @@ export function AuthProvider({ children }) {
         }
       } catch (error) {
         // Token inválido o expirado
-        localStorage.removeItem('access_token');
-        localStorage.removeItem('refresh_token');
-        localStorage.removeItem('demo_mode');
+        clearStoredAuth();
         setToken(null);
         setUser(null);
       } finally {
@@ -44,7 +43,7 @@ export function AuthProvider({ children }) {
   }, [token]);
 
   const login = async ({ nombre_usuario, password }) => {
-    localStorage.removeItem('demo_mode');
+    clearStoredAuth();
     const response = await axios.post('/api/core/token/', {
       nombre_usuario,
       password,

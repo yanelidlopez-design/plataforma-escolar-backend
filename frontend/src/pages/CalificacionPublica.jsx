@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import {
   Clock, Check, CheckCircle, AlertCircle, Users, Save, RotateCcw, School,
   ArrowLeft, FileText, ChevronRight, Search, Plus, X,
@@ -12,6 +12,7 @@ import {
   guardarCalificacionesPublica,
   crearCriterioPublico,
 } from '../api/calificacionPublica';
+import { clearStoredAuth } from '../utils/authSession';
 
 const INDICADORES_VALIDOS = ['PL', 'L', 'PM', 'EP', 'I'];
 
@@ -33,6 +34,7 @@ const INDICADOR_COLORS = {
 
 export default function CalificacionPublica() {
   const { token } = useParams();
+  const navigate = useNavigate();
   const tokenValue = token;
 
   const [verificando, setVerificando] = useState(true);
@@ -339,6 +341,10 @@ export default function CalificacionPublica() {
   }
 
   if (!enlaceConfig || !enlaceConfig.activo || errorValidacion) {
+    const irAlLogin = () => {
+      clearStoredAuth();
+      navigate('/login', { replace: true });
+    };
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-50 px-4 py-8">
         <div className="w-full max-w-md bg-white rounded-2xl shadow-lg border border-slate-100 p-8 text-center">
@@ -347,15 +353,11 @@ export default function CalificacionPublica() {
           </div>
           <h1 className="text-2xl font-bold text-slate-800 mb-2">Enlace no disponible</h1>
           <p className="text-slate-600 mb-6">
-            {errorValidacion ||
-            'Este enlace de calificación pública ha expirado, fue desactivado o no es válido.'}
+            Este enlace ha vencido o no es válido. Comuníquese con la dirección del plantel para solicitar un nuevo enlace.
           </p>
-          <p className="text-sm text-slate-500 mb-6">
-            Por favor, comuníquese con la dirección del plantel educativo para solicitar un nuevo enlace de acceso.
-          </p>
-          <Link to="/" className="inline-flex items-center gap-2 bg-blue-600 text-white font-medium py-3 px-6 rounded-xl hover:bg-blue-700 transition shadow-sm">
-            <ArrowLeft className="w-4 h-4" /> Volver al inicio
-          </Link>
+          <button type="button" onClick={irAlLogin} className="inline-flex items-center gap-2 bg-blue-600 text-white font-medium py-3 px-6 rounded-xl hover:bg-blue-700 transition shadow-sm">
+            <ArrowLeft className="w-4 h-4" /> Ir al inicio de sesión
+          </button>
         </div>
       </div>
     );

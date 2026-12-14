@@ -1408,25 +1408,37 @@ class InscripcionDocenteExternaAPIView(APIView):
         token = request.query_params.get('token')
         if not token:
             return None, Response(
-                {'success': False, 'error': 'Token de acceso requerido.'},
+                {
+                    'success': False,
+                    'error': 'Este enlace ha vencido o no es válido. Comuníquese con la dirección del plantel para solicitar un nuevo enlace.',
+                },
                 status=status.HTTP_403_FORBIDDEN,
             )
         try:
             periodo = PeriodoInscripcion.objects.get(token_acceso=token)
         except PeriodoInscripcion.DoesNotExist:
             return None, Response(
-                {'success': False, 'error': 'Acceso denegado.'},
+                {
+                    'success': False,
+                    'error': 'Este enlace ha vencido o no es válido. Comuníquese con la dirección del plantel para solicitar un nuevo enlace.',
+                },
                 status=status.HTTP_403_FORBIDDEN,
             )
         except Exception:
             logger.debug('Error buscando PeriodoInscripcion por token', exc_info=True)
             return None, Response(
-                {'success': False, 'error': 'Acceso denegado.'},
+                {
+                    'success': False,
+                    'error': 'Este enlace ha vencido o no es válido. Comuníquese con la dirección del plantel para solicitar un nuevo enlace.',
+                },
                 status=status.HTTP_403_FORBIDDEN,
             )
         if not periodo.esta_disponible():
             return None, Response(
-                {'success': False, 'error': 'El periodo de inscripciones ha concluido o está deshabilitado.'},
+                {
+                    'success': False,
+                    'error': 'Este enlace ha vencido o no es válido. Comuníquese con la dirección del plantel para solicitar un nuevo enlace.',
+                },
                 status=status.HTTP_400_BAD_REQUEST,
             )
         return periodo, None

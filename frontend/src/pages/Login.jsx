@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { ShieldAlert, Mail, Lock } from 'lucide-react';
+import { Mail, Lock } from 'lucide-react';
+import LogoSistema from '../components/LogoSistema';
 
 /**
  * Login - Página de autenticación con JWT.
@@ -49,8 +50,7 @@ export default function Login() {
     <div className="flex min-h-screen items-center justify-center bg-gray-50 px-4">
       <div className="w-full max-w-md">
         <div className="flex flex-col items-center mb-8">
-          <ShieldAlert className="w-12 h-12 text-primary-600 mb-4" />
-          <h1 className="text-2xl font-bold text-gray-900">Plataforma Escolar</h1>
+          <LogoSistema variant="login" />
           <p className="text-sm text-gray-500">Iniciar sesión en el panel administrativo</p>
         </div>
 
@@ -129,7 +129,7 @@ export default function Login() {
         </div>
 
         <p className="mt-6 text-center text-sm text-gray-500">
-          © 2026 Plataforma Escolar. Todos los derechos reservados.
+          © 2026 Gestión Académica y Administrativa Escolar. Todos los derechos reservados.
         </p>
       </div>
     </div>
