@@ -57,6 +57,7 @@ from apps.academico.permissions import EsAdministrador
 from apps.academico.models import ConfiguracionAsistenciaPublica
 from apps.academico.serializers import ConfiguracionAsistenciaPublicaSerializer
 from .throttling import PublicFormThrottle
+from apps.core.services.notificaciones import notificar_nuevo_ticket_buzon
 
 @swagger_auto_schema(method='post', tags=['Authentication'])
 @api_view(['POST'])
@@ -624,7 +625,8 @@ class BuzonSoporteListCreateAPIView(ListCreateAPIView):
 
     def perform_create(self, serializer):
         user = self.request.user if self.request.user and self.request.user.is_authenticated else None
-        serializer.save(usuario=user)
+        ticket = serializer.save(usuario=user)
+        notificar_nuevo_ticket_buzon(ticket)
 
 
 class BuzonSoporteDetailAPIView(RetrieveUpdateDestroyAPIView):
