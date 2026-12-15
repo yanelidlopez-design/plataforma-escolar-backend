@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, Lock, Mail, ShieldAlert } from 'lucide-react';
+import { ArrowLeft, Lock, Mail } from 'lucide-react';
+import LogoSistema from '../components/LogoSistema';
 import {
   confirmarRestablecimiento,
   solicitarRestablecimiento,
@@ -51,8 +52,7 @@ export default function RecuperarContrasena() {
     <div className="flex min-h-screen items-center justify-center bg-gray-50 px-4">
       <div className="w-full max-w-md">
         <div className="mb-8 flex flex-col items-center">
-          <ShieldAlert className="mb-4 h-12 w-12 text-primary-600" />
-          <h1 className="text-2xl font-bold text-gray-900">Plataforma Escolar</h1>
+          <LogoSistema variant="login" />
           <p className="text-sm text-gray-500">
             {token ? 'Crea una nueva contraseña' : 'Recupera el acceso a tu cuenta'}
           </p>
