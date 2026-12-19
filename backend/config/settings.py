@@ -329,6 +329,9 @@ DEFAULT_FROM_EMAIL = env(
     'DEFAULT_FROM_EMAIL',
     default=EMAIL_HOST_USER or 'noreply@localhost',
 )
+EMAIL_WEBHOOK_URL = env('EMAIL_WEBHOOK_URL', default='')
+EMAIL_WEBHOOK_SECRET = env('EMAIL_WEBHOOK_SECRET', default='')
+EMAIL_TIMEOUT = env.int('EMAIL_TIMEOUT', default=10)
 FRONTEND_URL = env(
     'FRONTEND_URL',
     default='http://localhost:5173' if DEBUG else '',

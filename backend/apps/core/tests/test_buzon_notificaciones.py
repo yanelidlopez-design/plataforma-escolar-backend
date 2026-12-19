@@ -8,6 +8,8 @@ Valida que:
 
 from unittest.mock import patch
 
+import time
+
 import pytest
 from django.core import mail
 from django.test import override_settings
@@ -15,6 +17,14 @@ from rest_framework import status
 from rest_framework.test import APIClient
 
 from apps.core.models import BuzonSoporte
+
+
+def _esperar_correo(timeout=5.0, intervalo=0.05):
+    """Espera a que llegue al menos un correo al buzón de pruebas (envío async)."""
+    transcurrido = 0.0
+    while transcurrido < timeout and len(mail.outbox) == 0:
+        time.sleep(intervalo)
+        transcurrido += intervalo
 
 
 @pytest.mark.django_db
@@ -37,6 +47,7 @@ def test_crear_ticket_envia_un_correo():
     response = client.post('/api/core/buzon/', payload, format='json')
 
     assert response.status_code == status.HTTP_201_CREATED
+    _esperar_correo()
     assert len(mail.outbox) == 1
     assert mail.outbox[0].to == ['soporte@plantel.example']
     assert '[G.A.A.E. Soporte - Ticket #' in mail.outbox[0].subject

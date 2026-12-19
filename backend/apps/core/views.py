@@ -4,7 +4,6 @@ from urllib.parse import urlencode
 
 from django.conf import settings
 from django.contrib.auth.tokens import PasswordResetTokenGenerator
-from django.core.mail import send_mail
 from django.db import DatabaseError, IntegrityError
 from django.shortcuts import redirect
 from django.utils import timezone
@@ -36,6 +35,7 @@ from apps.academico.models import (
 from rest_framework.viewsets import ViewSet
 from django.db import transaction
 import re
+import threading
 from .serializers import (
     DireccionesSerializer, ConfiguracionPlantelSerializer, PeriodosAcademicosSerializer,
     NivelesEducativosSerializer, TurnosSerializer, GradosAcademicosSerializer,
@@ -57,6 +57,7 @@ from apps.academico.permissions import EsAdministrador
 from apps.academico.models import ConfiguracionAsistenciaPublica
 from apps.academico.serializers import ConfiguracionAsistenciaPublicaSerializer
 from .throttling import PublicFormThrottle
+from apps.core.services.notificaciones import enviar_correo_sistema
 from apps.core.services.notificaciones import notificar_nuevo_ticket_buzon
 
 @swagger_auto_schema(method='post', tags=['Authentication'])
@@ -252,16 +253,16 @@ def solicitar_restauracion_contrasena(request):
             reset_url = f'{frontend_url}/recuperar-contrasena?{query}'
         else:
             reset_url = request.build_absolute_uri(f'/recuperar-contrasena?{query}')
-        send_mail(
+        send_mail_task = lambda: enviar_correo_sistema(
+            usuario.email,
             'Restablece tu contraseña de Plataforma Escolar',
             (
                 'Recibimos una solicitud para restablecer la contraseña de tu cuenta. '
                 f'Usa este enlace dentro de una hora: {reset_url}\n\n'
                 'Si no solicitaste este cambio, puedes ignorar este mensaje.'
             ),
-            settings.DEFAULT_FROM_EMAIL,
-            [usuario.email],
         )
+        threading.Thread(target=send_mail_task, daemon=True).start()
 
     return Response(
         {
