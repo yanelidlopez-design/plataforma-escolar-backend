@@ -9,11 +9,12 @@ desacoplado de las vistas y serializadores. Soporta dos canales:
 import json
 import logging
 import threading
-import urllib.request
-from urllib.error import URLError, HTTPError
+from urllib.parse import urlsplit
 
 from django.conf import settings
 from django.core.mail import send_mail
+import requests
+from requests.exceptions import RequestException
 
 logger = logging.getLogger(__name__)
 
@@ -46,39 +47,34 @@ def enviar_correo_sistema(destinatario, asunto, cuerpo_texto):
 
 def _enviar_via_webhook(webhook_url, destinatario, asunto, cuerpo_texto):
     """Envía el correo mediante webhook HTTPS (Google Apps Script)."""
+    parsed_url = urlsplit(webhook_url)
+    if parsed_url.scheme.lower() != 'https' or not parsed_url.hostname:
+        logger.error('URL de webhook inválida: se requiere HTTPS.')
+        return
+
     payload = json.dumps({
         'secret': settings.EMAIL_WEBHOOK_SECRET,
         'to': destinatario,
         'subject': asunto,
         'body': cuerpo_texto,
-    }).encode('utf-8')
-
-    req = urllib.request.Request(
-        webhook_url,
-        data=payload,
-        headers={
-            'Content-Type': 'application/json',
-            'Accept': 'application/json',
-        },
-        method='POST',
-    )
+    })
 
     try:
-        with urllib.request.urlopen(
-            req,
+        response = requests.post(
+            webhook_url,
+            data=payload,
+            headers={
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+            },
             timeout=settings.EMAIL_TIMEOUT,
-        ) as response:
-            response.read()
-    except (URLError, HTTPError, OSError, ValueError) as exc:
+        )
+        response.raise_for_status()
+    except RequestException as exc:
         logger.exception(
             'Error al enviar correo vía webhook HTTPS a %s: %s',
             destinatario,
             exc,
-        )
-    except Exception:
-        logger.exception(
-            'Error inesperado al enviar correo vía webhook HTTPS a %s',
-            destinatario,
         )
 
 
