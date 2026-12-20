@@ -28,6 +28,17 @@ LEGACY_REQUIRED_COLUMNS = {
     'alumno_representante': {'id_alumno', 'id_representante', 'parentesco'},
 }
 
+# Tablas legacy raíz que requieren la columna id_institucion para multi-tenant.
+LEGACY_TABLES_NEEDING_INSTITUCION = [
+    'usuarios',
+    'periodos_academicos',
+    'grados_academicos',
+    'profesores',
+    'alumnos',
+    'grupos_academicos',
+    'configuracion_plantel',
+]
+
 
 class Command(BaseCommand):
     help = 'Create missing legacy tables without altering existing tables or data.'
@@ -45,6 +56,7 @@ class Command(BaseCommand):
                     cursor.execute(statement)
 
         self._warn_missing_legacy_columns()
+        self._agregar_columna_id_institucion_si_falta()
         self.stdout.write(self.style.SUCCESS('Esquema legacy verificado (tablas managed=False).'))
 
     def _warn_missing_legacy_columns(self):
@@ -65,3 +77,47 @@ class Command(BaseCommand):
                     self.stderr.write(
                         f'[WARN] La tabla legacy {table} no contiene columnas esperadas: {columns}.'
                     )
+
+    def _agregar_columna_id_institucion_si_falta(self):
+        """
+        Rutina idempotente: verifica en information_schema.columns si la columna
+        id_institucion existe en cada tabla legacy raíz. Si falta, la agrega como
+        INT NULL DEFAULT 1 y rellena los registros existentes con 1.
+        No destruye datos ni altera tablas que ya tengan la columna.
+        """
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT table_name
+                FROM information_schema.columns
+                WHERE table_schema = DATABASE()
+                  AND column_name = 'id_institucion'
+                  AND table_name IN %s
+                """,
+                [tuple(LEGACY_TABLES_NEEDING_INSTITUCION)],
+            )
+            tablas_con_columna = {row[0] for row in cursor.fetchall()}
+
+        tablas_sin_columna = [
+            t for t in LEGACY_TABLES_NEEDING_INSTITUCION if t not in tablas_con_columna
+        ]
+
+        if not tablas_sin_columna:
+            return
+
+        with connection.cursor() as cursor:
+            for tabla in tablas_sin_columna:
+                self.stdout.write(
+                    f'[INFO] Agregando columna id_institucion a la tabla legacy {tabla}...'
+                )
+                cursor.execute(
+                    f'ALTER TABLE `{tabla}` ADD COLUMN `id_institucion` INT NULL DEFAULT 1'
+                )
+                cursor.execute(
+                    f'UPDATE `{tabla}` SET `id_institucion` = 1 WHERE `id_institucion` IS NULL'
+                )
+                self.stdout.write(
+                    self.style.SUCCESS(
+                        f'[OK] Columna id_institucion agregada en {tabla}.'
+                    )
+                )

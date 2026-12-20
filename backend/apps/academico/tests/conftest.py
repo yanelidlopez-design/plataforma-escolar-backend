@@ -13,7 +13,13 @@ import pytest
 from django.db import connection
 
 from apps.academico.models import Alumnos
+from apps.academico.models import GruposAcademicos
 from apps.core.models import Direcciones, Usuarios
+from apps.core.models import GradosAcademicos
+from apps.core.models import NivelesEducativos
+from apps.core.models import PeriodosAcademicos
+from apps.core.models import Secciones
+from apps.core.models import Turnos
 from apps.personal.models import (
     AlumnoRepresentante,
     HijosPersonal,
@@ -25,11 +31,17 @@ from apps.personal.models import (
 MODELOS_LEGACY = [
     Usuarios,
     Direcciones,
+    PeriodosAcademicos,
+    NivelesEducativos,
+    Turnos,
+    Secciones,
+    GradosAcademicos,
     Profesores,
     HijosPersonal,
     RepresentantesLegales,
     Alumnos,
     AlumnoRepresentante,
+    GruposAcademicos,
 ]
 
 

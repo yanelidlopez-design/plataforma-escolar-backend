@@ -27,6 +27,14 @@ class RegistroPublicoPersonal(models.Model):
         auto_now_add=True,
         db_column='fecha_creacion',
     )
+    institucion = models.ForeignKey(
+        'core.Institucion',
+        on_delete=models.CASCADE,
+        db_column='id_institucion',
+        null=True,
+        blank=True,
+        default=1,
+    )
 
     class Meta:
         managed = True
@@ -75,6 +83,14 @@ class Profesores(models.Model):
         db_column='id_usuario',
         blank=True,
         null=True
+    )
+    institucion = models.ForeignKey(
+        'core.Institucion',
+        on_delete=models.PROTECT,
+        db_column='id_institucion',
+        null=True,
+        blank=True,
+        db_constraint=False,
     )
     primer_nombre = models.CharField(max_length=100, db_column='primer_nombre')
     segundo_nombre = models.CharField(max_length=100, blank=True, null=True, db_column='segundo_nombre')

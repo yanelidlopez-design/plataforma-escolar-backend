@@ -95,6 +95,14 @@ class PeriodosAcademicos(models.Model):
     fecha_inicio = models.DateField(db_column='fecha_inicio')
     fecha_fin = models.DateField(db_column='fecha_fin')
     activo = models.BooleanField(default=True, db_column='activo')
+    institucion = models.ForeignKey(
+        'Institucion',
+        on_delete=models.PROTECT,
+        db_column='id_institucion',
+        null=True,
+        blank=True,
+        db_constraint=False,
+    )
 
     class Meta:
         managed = False
@@ -140,7 +148,15 @@ class GradosAcademicos(models.Model):
         db_column='id_nivel'
     )
     nombre_grado = models.CharField(max_length=100, db_column='nombre_grado')
-    orden = models.SmallIntegerField(db_column='orden')
+    orden = models.SmallIntegerField(db_column='orden', null=True, blank=True)
+    institucion = models.ForeignKey(
+        'Institucion',
+        on_delete=models.PROTECT,
+        db_column='id_institucion',
+        null=True,
+        blank=True,
+        db_constraint=False,
+    )
 
     class Meta:
         managed = False
@@ -182,6 +198,14 @@ class Usuarios(models.Model):
     rol = models.CharField(max_length=20, choices=ROL_CHOICES, default='profesor', db_column='rol')
     activo = models.BooleanField(default=True, db_column='activo')
     fecha_creacion = models.DateTimeField(auto_now_add=True, db_column='fecha_creacion')
+    institucion = models.ForeignKey(
+        'Institucion',
+        on_delete=models.PROTECT,
+        db_column='id_institucion',
+        null=True,
+        blank=True,
+        db_constraint=False,
+    )
 
     objects = UsuariosManager()
 
@@ -268,6 +292,14 @@ class CalificacionPublicaEnlace(models.Model):
         auto_now_add=True,
         db_column='fecha_creacion',
     )
+    institucion = models.ForeignKey(
+        'Institucion',
+        on_delete=models.CASCADE,
+        db_column='id_institucion',
+        null=True,
+        blank=True,
+        default=1,
+    )
 
     class Meta:
         managed = True
@@ -346,6 +378,14 @@ class BuzonSoporte(models.Model):
         auto_now_add=True,
         db_column='fecha_creacion',
     )
+    institucion = models.ForeignKey(
+        'Institucion',
+        on_delete=models.CASCADE,
+        db_column='id_institucion',
+        null=True,
+        blank=True,
+        default=1,
+    )
 
     class Meta:
         managed = True
@@ -356,4 +396,39 @@ class BuzonSoporte(models.Model):
 
     def __str__(self):
         return f'{self.get_tipo_display()} - {self.asunto} ({self.get_estado_display()})'
+
+
+class Institucion(models.Model):
+    """
+    Entidad raíz multi-tenant. Representa una escuela/plantel educativo
+    con su propia suscripción SaaS. Todas las tablas raíz de negocio
+    vinculan su id_institucion a esta entidad para aislar datos.
+    """
+
+    id_institucion = models.AutoField(primary_key=True, db_column='id_institucion')
+    nombre = models.CharField(max_length=200, db_column='nombre')
+    codigo_dea = models.CharField(max_length=50, blank=True, null=True, db_column='codigo_dea')
+    codigo_estadistico = models.CharField(max_length=50, blank=True, null=True, db_column='codigo_estadistico')
+    codigo_plantel = models.CharField(max_length=50, blank=True, null=True, db_column='codigo_plantel')
+    municipio = models.CharField(max_length=100, blank=True, null=True, db_column='municipio')
+    parroquia = models.CharField(max_length=100, blank=True, null=True, db_column='parroquia')
+    cdce_estadal = models.CharField(max_length=200, blank=True, null=True, db_column='cdce_estadal')
+    director_nombre = models.CharField(max_length=200, blank=True, null=True, db_column='director_nombre')
+    director_cedula = models.CharField(max_length=20, blank=True, null=True, db_column='director_cedula')
+    director_cdce_nombre = models.CharField(max_length=200, blank=True, null=True, db_column='director_cdce_nombre')
+    director_cdce_cedula = models.CharField(max_length=20, blank=True, null=True, db_column='director_cdce_cedula')
+    telefono = models.CharField(max_length=30, blank=True, null=True, db_column='telefono')
+    activo = models.BooleanField(default=True, db_column='activo')
+    plan = models.CharField(max_length=50, default='ESTANDAR', db_column='plan')
+    fecha_creacion = models.DateTimeField(auto_now_add=True, db_column='fecha_creacion')
+    fecha_actualizacion = models.DateTimeField(auto_now=True, db_column='fecha_actualizacion')
+
+    class Meta:
+        managed = True
+        db_table = 'instituciones'
+        verbose_name = 'Institución'
+        verbose_name_plural = 'Instituciones'
+
+    def __str__(self):
+        return self.nombre
 

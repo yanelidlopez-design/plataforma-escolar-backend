@@ -23,6 +23,14 @@ class Alumnos(models.Model):
         blank=True,
         null=True
     )
+    institucion = models.ForeignKey(
+        'core.Institucion',
+        on_delete=models.PROTECT,
+        db_column='id_institucion',
+        null=True,
+        blank=True,
+        db_constraint=False,
+    )
     id_direccion_residencia = models.ForeignKey(
         'core.Direcciones',
         on_delete=models.SET_NULL,
@@ -103,6 +111,14 @@ class GruposAcademicos(models.Model):
     turno = models.ForeignKey('core.Turnos', on_delete=models.PROTECT, db_column='id_turno')
     profesor_director = models.ForeignKey('personal.Profesores', on_delete=models.SET_NULL, db_column='id_profesor_principal', blank=True, null=True)
     cupo_maximo = models.IntegerField(default=30, db_column='cupo_maximo')
+    institucion = models.ForeignKey(
+        'core.Institucion',
+        on_delete=models.PROTECT,
+        db_column='id_institucion',
+        null=True,
+        blank=True,
+        db_constraint=False,
+    )
 
     class Meta:
         managed = False
@@ -264,6 +280,14 @@ class PeriodoInscripcion(models.Model):
         db_column='token_acceso',
         help_text="Token alfanumérico seguro para URL de acceso público.",
     )
+    institucion = models.ForeignKey(
+        'core.Institucion',
+        on_delete=models.CASCADE,
+        db_column='id_institucion',
+        null=True,
+        blank=True,
+        default=1,
+    )
 
     class Meta:
         db_table = 'periodo_inscripcion'
@@ -335,6 +359,14 @@ class PeriodoCalificacion(models.Model):
         editable=False,
         db_column='token_acceso',
         help_text="Token seguro para la URL de acceso de los docentes.",
+    )
+    institucion = models.ForeignKey(
+        'core.Institucion',
+        on_delete=models.CASCADE,
+        db_column='id_institucion',
+        null=True,
+        blank=True,
+        default=1,
     )
 
     class Meta:
@@ -591,6 +623,14 @@ class ConfiguracionAsistenciaPublica(models.Model):
     fecha_vigencia_inicio = models.DateTimeField(db_column='fecha_vigencia_inicio', blank=True)
     fecha_vigencia_fin = models.DateTimeField(db_column='fecha_vigencia_fin', blank=True)
     fecha_creacion = models.DateTimeField(auto_now_add=True, db_column='fecha_creacion')
+    institucion = models.ForeignKey(
+        'core.Institucion',
+        on_delete=models.CASCADE,
+        db_column='id_institucion',
+        null=True,
+        blank=True,
+        default=1,
+    )
 
     class Meta:
         managed = True
