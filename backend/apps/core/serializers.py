@@ -4,13 +4,14 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.backends import ModelBackend
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ObjectDoesNotExist, ValidationError as DjangoValidationError
+from django.db import transaction
 from .models import (
     Direcciones, ConfiguracionPlantel, PeriodosAcademicos,
     NivelesEducativos, Turnos, GradosAcademicos, Secciones, Usuarios,
-    BuzonSoporte, CalificacionPublicaEnlace,
+    BuzonSoporte, CalificacionPublicaEnlace, Institucion,
 )
 from apps.personal.models import RegistroPublicoPersonal, Profesores
-from apps.academico.models import ConfiguracionInstitucional
+from apps.academico.models import ConfiguracionInstitucional, Alumnos
 
 
 def _validate_password(value, user=None):
@@ -465,6 +466,113 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
         token['rol'] = user.rol
 
         return token
+
+
+class InstitucionSaaSSerializer(serializers.ModelSerializer):
+    """Serializador de lectura/actualización de instituciones para SuperAdmin."""
+
+    total_alumnos = serializers.SerializerMethodField()
+    total_personal = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Institucion
+        fields = [
+            'id_institucion',
+            'nombre',
+            'codigo_dea',
+            'codigo_plantel',
+            'municipio',
+            'parroquia',
+            'cdce_estadal',
+            'director_nombre',
+            'director_cedula',
+            'telefono',
+            'activo',
+            'plan',
+            'fecha_creacion',
+            'total_alumnos',
+            'total_personal',
+        ]
+        read_only_fields = ('id_institucion', 'fecha_creacion', 'total_alumnos', 'total_personal')
+
+    def get_total_alumnos(self, obj):
+        anotado = getattr(obj, '_total_alumnos', None)
+        if anotado is not None:
+            return anotado
+        return Alumnos.objects.filter(institucion_id=obj.pk).count()
+
+    def get_total_personal(self, obj):
+        anotado = getattr(obj, '_total_personal', None)
+        if anotado is not None:
+            return anotado
+        return Profesores.objects.filter(institucion_id=obj.pk).count()
+
+
+class CrearInstitucionConAdminSerializer(serializers.Serializer):
+    """Crea una nueva institución junto con su primer usuario Administrador."""
+
+    nombre = serializers.CharField(max_length=200)
+    codigo_dea = serializers.CharField(max_length=50, required=False, allow_blank=True, allow_null=True)
+    codigo_plantel = serializers.CharField(max_length=50, required=False, allow_blank=True, allow_null=True)
+    municipio = serializers.CharField(max_length=100, required=False, allow_blank=True, allow_null=True)
+    parroquia = serializers.CharField(max_length=100, required=False, allow_blank=True, allow_null=True)
+    cdce_estadal = serializers.CharField(max_length=200, required=False, allow_blank=True, allow_null=True)
+    director_nombre = serializers.CharField(max_length=200, required=False, allow_blank=True, allow_null=True)
+    director_cedula = serializers.CharField(max_length=20, required=False, allow_blank=True, allow_null=True)
+    telefono = serializers.CharField(max_length=30, required=False, allow_blank=True, allow_null=True)
+    plan = serializers.CharField(max_length=50, required=False, default='ESTANDAR')
+    activo = serializers.BooleanField(required=False, default=True)
+
+    admin_nombre_usuario = serializers.CharField(max_length=150)
+    admin_email = serializers.EmailField()
+    admin_password = serializers.CharField(write_only=True)
+
+    def validate_admin_nombre_usuario(self, value):
+        if Usuarios.objects.filter(nombre_usuario=value).exists():
+            raise serializers.ValidationError('Ya existe un usuario con ese nombre de usuario.')
+        return value
+
+    def validate_admin_email(self, value):
+        if Usuarios.objects.filter(email=value).exists():
+            raise serializers.ValidationError('Ya existe un usuario con ese correo electrónico.')
+        return value
+
+    def validate_admin_password(self, value):
+        _validate_password(value)
+        return value
+
+    def create(self, validated_data):
+        admin_username = validated_data.pop('admin_nombre_usuario')
+        admin_email = validated_data.pop('admin_email')
+        admin_password = validated_data.pop('admin_password')
+
+        with transaction.atomic():
+            institucion = Institucion.objects.create(**validated_data)
+            usuario = Usuarios(
+                nombre_usuario=admin_username,
+                email=admin_email,
+                clave_hash='placeholder',
+                rol='ADMINISTRADOR',
+                activo=True,
+                institucion=institucion,
+            )
+            usuario.set_password(admin_password)
+            usuario.save()
+
+        self._admin_creado = usuario
+        return institucion
+
+    def to_representation(self, instance):
+        data = InstitucionSaaSSerializer(instance).data
+        admin = getattr(self, '_admin_creado', None)
+        if admin is not None:
+            data['admin_creado'] = {
+                'id_usuario': admin.id_usuario,
+                'nombre_usuario': admin.nombre_usuario,
+                'email': admin.email,
+                'rol': admin.rol,
+            }
+        return data
 
 
 class CustomBackend(ModelBackend):

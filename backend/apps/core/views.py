@@ -5,11 +5,13 @@ from urllib.parse import urlencode
 from django.conf import settings
 from django.contrib.auth.tokens import PasswordResetTokenGenerator
 from django.db import DatabaseError, IntegrityError
+from django.db.models import Count
 from django.shortcuts import redirect
 from django.utils import timezone
 from django.utils.encoding import force_bytes, force_str
 from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
 from rest_framework import viewsets, permissions, status
+from rest_framework.generics import ListCreateAPIView, RetrieveUpdateAPIView
 from rest_framework.exceptions import AuthenticationFailed
 from rest_framework.decorators import (
     action, api_view, authentication_classes, permission_classes, throttle_classes,
@@ -22,7 +24,7 @@ from drf_yasg.utils import swagger_auto_schema
 from .models import (
     Direcciones, ConfiguracionPlantel, PeriodosAcademicos,
     NivelesEducativos, Turnos, GradosAcademicos, Secciones, Usuarios,
-    BuzonSoporte, CalificacionPublicaEnlace,
+    BuzonSoporte, CalificacionPublicaEnlace, Institucion,
 )
 from .demo import DemoUserConfigurationError, ensure_demo_user
 from apps.personal.models import RegistroPublicoPersonal, Profesores
@@ -50,10 +52,13 @@ from .serializers import (
     RegistroPersonalCreateSerializer,
     CalificacionPublicaEnlaceSerializer,
     CalificacionGuardarInputSerializer,
+    InstitucionSaaSSerializer,
+    CrearInstitucionConAdminSerializer,
 )
 
 # Permisos globales para los conjuntos de vistas de control del plantel
 from apps.academico.permissions import EsAdministrador
+from apps.core.permissions import EsSuperAdmin
 from apps.academico.models import ConfiguracionAsistenciaPublica
 from apps.academico.serializers import ConfiguracionAsistenciaPublicaSerializer
 from .throttling import PublicFormThrottle
@@ -1682,3 +1687,36 @@ def buzon_soporte_exception_handler(exc, context):
                 pass
 
     return response
+
+
+@swagger_auto_schema(tags=['SaaS SuperAdmin'])
+class InstitucionesSaaSListCreateAPIView(ListCreateAPIView):
+    """
+    GET  /api/core/saas/instituciones/ -> Lista todas las instituciones con métricas globales.
+    POST /api/core/saas/instituciones/ -> Crea una nueva institución y su admin inicial.
+    """
+
+    permission_classes = [EsSuperAdmin]
+    pagination_class = None
+
+    def get_queryset(self):
+        return Institucion.objects.annotate(
+            _total_alumnos=Count('alumnos', distinct=True),
+            _total_personal=Count('profesores', distinct=True),
+        ).order_by('-fecha_creacion', '-id_institucion')
+
+    def get_serializer_class(self):
+        if self.request.method == 'POST':
+            return CrearInstitucionConAdminSerializer
+        return InstitucionSaaSSerializer
+
+
+@swagger_auto_schema(tags=['SaaS SuperAdmin'])
+class InstitucionSaaSDetailAPIView(RetrieveUpdateAPIView):
+    """
+    GET/PATCH /api/core/saas/instituciones/<pk>/ -> Edita datos, plan o estado activo.
+    """
+
+    permission_classes = [EsSuperAdmin]
+    queryset = Institucion.objects.all()
+    serializer_class = InstitucionSaaSSerializer

@@ -28,6 +28,8 @@ from .views import (
     calificacion_publica_guardar,
     calificacion_publica_crear_criterio,
     demo_login,
+    InstitucionesSaaSListCreateAPIView,
+    InstitucionSaaSDetailAPIView,
 )
 
 router = DefaultRouter()
@@ -63,5 +65,7 @@ urlpatterns = [
     path('calificacion-publica/publico/', calificacion_publica_token, name='calificacion-publica-token-query'),
     path('calificacion-publica/criterios/crear/', calificacion_publica_crear_criterio, name='calificacion-publica-crear-criterio'),
     path('calificacion-publica/guardar/', calificacion_publica_guardar, name='calificacion-publica-guardar'),
+    path('saas/instituciones/', InstitucionesSaaSListCreateAPIView.as_view(), name='saas-instituciones-list-create'),
+    path('saas/instituciones/<int:pk>/', InstitucionSaaSDetailAPIView.as_view(), name='saas-instituciones-detail'),
     path('', include(router.urls)),
 ]
