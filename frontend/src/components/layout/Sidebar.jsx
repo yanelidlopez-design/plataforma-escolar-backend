@@ -7,7 +7,6 @@ import {
   User,
   Clock,
   FileText,
-  Settings,
   BarChart3,
   LogOut,
   ChevronLeft,
@@ -15,6 +14,7 @@ import {
   ShieldAlert,
   KeyRound,
   List,
+  Building2,
 } from 'lucide-react';
 import PasswordChangeModal from '../common/PasswordChangeModal';
 import LogoSistema from '../LogoSistema';
@@ -33,7 +33,7 @@ export default function Sidebar({
   onMouseLeave,
 }) {
   const location = useLocation();
-  const { logout } = useAuth();
+  const { user, logout } = useAuth();
   const [passwordModalOpen, setPasswordModalOpen] = useState(false);
 
   const menuItems = [
@@ -45,6 +45,9 @@ export default function Sidebar({
     { path: '/admin/dashboard/configuracion-enlace', icon: ShieldAlert, label: 'Config. Enlaces' },
     { path: '/admin/dashboard/reportes', icon: BarChart3, label: 'Reportes' },
     { path: '/admin/dashboard/buzon', icon: List, label: 'Buzón y Soporte' },
+    ...(user?.es_superadmin === true
+      ? [{ path: '/admin/dashboard/instituciones', icon: Building2, label: 'Instituciones SaaS' }]
+      : []),
   ];
 
   return (
@@ -90,6 +93,17 @@ export default function Sidebar({
           </button>
           <LogoSistema variant="sidebar" collapsed={isCollapsed} />
         </div>
+
+        {!isCollapsed && user?.institucion_nombre && (
+          <div className="px-4 py-2 border-b border-gray-800 bg-gray-900/90">
+            <span className="inline-flex items-center gap-1.5 w-full px-2.5 py-1 text-xs font-medium rounded-md bg-sky-900/40 text-sky-200 border border-emerald-500/30 truncate">
+              <Building2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              <span className="truncate" title={user.institucion_nombre}>
+                {user.institucion_nombre}
+              </span>
+            </span>
+          </div>
+        )}
 
         <nav className="flex-1 py-4 overflow-y-auto">
           <div className="px-3 space-y-1">

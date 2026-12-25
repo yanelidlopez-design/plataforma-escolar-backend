@@ -9,6 +9,7 @@ import Calificaciones from './pages/Calificaciones';
 import ConfiguracionEnlace from './pages/ConfiguracionEnlace';
 import Reportes from './pages/Reportes';
 import BuzonAdmin from './pages/BuzonAdmin';
+import InstitucionesSaaS from './pages/InstitucionesSaaS';
 import Login from './pages/Login';
 import RecuperarContrasena from './pages/RecuperarContrasena';
 import InscripcionExterna from './pages/InscripcionExterna';
@@ -33,6 +34,20 @@ function ProtectedRoute({ children }) {
   const accessToken = getValidStoredAccessToken();
   if (!accessToken || !isAuthenticated) {
     return <Navigate to="/login" replace />;
+  }
+
+  return children;
+}
+
+function SuperAdminRoute({ children }) {
+  const { user, loading } = useAuth();
+
+  if (loading) {
+    return null;
+  }
+
+  if (user?.es_superadmin !== true) {
+    return <Navigate to="/admin/dashboard" replace />;
   }
 
   return children;
@@ -73,6 +88,10 @@ function App() {
         <Route path="configuracion-enlace" element={<ConfiguracionEnlace />} />
         <Route path="reportes" element={<Reportes />} />
         <Route path="buzon" element={<BuzonAdmin />} />
+        <Route
+          path="instituciones"
+          element={<SuperAdminRoute><InstitucionesSaaS /></SuperAdminRoute>}
+        />
       </Route>
 
       {/* Redirección raíz al dashboard si está autenticado, si no al login */}

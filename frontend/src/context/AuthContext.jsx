@@ -2,9 +2,33 @@ import { createContext, useContext, useState, useEffect } from 'react';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import axiosInstance from '../api/axiosInstance';
-import { clearStoredAuth, getValidStoredAccessToken } from '../utils/authSession';
+import {
+  clearStoredAuth,
+  getStoredTokenClaims,
+  getValidStoredAccessToken,
+} from '../utils/authSession';
 
 const AuthContext = createContext(null);
+
+const normalizeUserSession = (rawUser, jwtToken) => {
+  if (!rawUser) {
+    return null;
+  }
+  const claims = getStoredTokenClaims(jwtToken);
+  return {
+    ...rawUser,
+    institucion_id: rawUser.institucion_id ?? claims?.institucion_id ?? 1,
+    institucion_nombre:
+      rawUser.institucion_nombre
+      || claims?.institucion_nombre
+      || 'Gestión Académica y Administrativa Escolar',
+    es_superadmin: Boolean(
+      rawUser.es_superadmin
+      ?? claims?.es_superadmin
+      ?? (rawUser.rol === 'SUPERADMIN'),
+    ),
+  };
+};
 
 /**
  * AuthContext - Gestiona el estado de autenticación JWT del usuario.
@@ -23,8 +47,9 @@ export function AuthProvider({ children }) {
           const response = await axiosInstance.get('/core/usuarios/me/', {
             headers: { Authorization: `Bearer ${token}` },
           });
-          setUser(response.data);
-          if (response.data.rol === 'demo') {
+          const normalizedUser = normalizeUserSession(response.data, token);
+          setUser(normalizedUser);
+          if (normalizedUser?.rol === 'demo') {
             localStorage.setItem('demo_mode', 'true');
           } else {
             localStorage.removeItem('demo_mode');
@@ -56,7 +81,7 @@ export function AuthProvider({ children }) {
       localStorage.removeItem('refresh_token');
     }
     setToken(access);
-    setUser(response.data.user || null);
+    setUser(normalizeUserSession(response.data.user, access));
     return response.data;
   };
 
@@ -66,7 +91,7 @@ export function AuthProvider({ children }) {
     localStorage.removeItem('refresh_token');
     localStorage.setItem('demo_mode', 'true');
     setToken(response.data.access);
-    setUser(response.data.user);
+    setUser(normalizeUserSession(response.data.user, response.data.access));
     return response.data;
   };
 
