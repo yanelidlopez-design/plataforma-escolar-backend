@@ -17,15 +17,17 @@ from .serializers import ProfesoresSerializer, RepresentantesLegalesSerializer, 
 from .services import PersonalService
 from apps.core.serializers import RestablecerContrasenaSerializer
 from apps.academico.permissions import EsAdministrador
+from apps.core.mixins import TenantQuerysetMixin
 
 
 @swagger_auto_schema(tags=['Personal'])
-class PersonalViewSet(viewsets.ModelViewSet):
+class PersonalViewSet(TenantQuerysetMixin, viewsets.ModelViewSet):
     queryset = Profesores.objects.select_related('id_usuario').prefetch_related(
         'hijos'
     ).order_by('primer_apellido', 'primer_nombre', 'id_profesor')
     serializer_class = ProfesoresSerializer
     permission_classes = [EsAdministrador]
+    tenant_lookup_field = 'institucion_id'
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
     search_fields = ['cedula', 'primer_nombre', 'segundo_nombre', 'primer_apellido', 'segundo_apellido', 'cargo']
 
@@ -228,6 +230,7 @@ class RepresentantesLegales(viewsets.ModelViewSet):
     queryset = RepresentantesLegales.objects.select_related('id_direccion_residencia').all()
     serializer_class = RepresentantesLegalesSerializer
     permission_classes = [EsAdministrador]
+    tenant_lookup_field = 'institucion_id'
     search_fields = ['cedula', 'primer_nombre', 'segundo_nombre', 'primer_apellido', 'segundo_apellido']
 
 
@@ -236,4 +239,5 @@ class AlumnoRepresentanteViewSet(viewsets.ModelViewSet):
     queryset = AlumnoRepresentante.objects.all()
     serializer_class = AlumnoRepresentanteSerializer
     permission_classes = [EsAdministrador]
+    tenant_lookup_field = 'institucion_id'
     filterset_fields = ['id_alumno', 'id_representante', 'es_principal']

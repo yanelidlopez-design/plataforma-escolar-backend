@@ -6,7 +6,7 @@ from apps.academico.models import PeriodoCalificacion
 
 
 # Roles que tienen acceso a los viewsets protegidos.
-ROLES_PERMITIDOS = ('profesor', 'admin')
+ROLES_PERMITIDOS = ('profesor', 'admin', 'superadmin')
 
 
 def obtener_rol_usuario(user):
@@ -71,12 +71,12 @@ class EsProfesorOAdmin(permissions.BasePermission):
 class EsAdministrador(permissions.BasePermission):
     """
     Permiso personalizado que solo permite acceso a usuarios con rol
-    'admin'. Fail-closed: si no se puede resolver un rol, se niega el acceso.
+    'admin' o 'SUPERADMIN'. Fail-closed: si no se puede resolver un rol, se niega el acceso.
     """
 
     def has_permission(self, request, view):
         rol = obtener_rol_usuario(request.user)
-        if rol == 'admin':
+        if rol in ('admin', 'SUPERADMIN'):
             return True
         return (
             rol == 'demo'
@@ -117,7 +117,7 @@ class PeriodoCalificacionAbierto(permissions.BasePermission):
         rol = obtener_rol_usuario(request.user)
 
         # Los administradores no están sujetos a la restricción de periodo abierto
-        if rol == 'admin':
+        if rol in ('admin', 'SUPERADMIN'):
             return True
 
         # Solo profesores llegan aquí (EsProfesorOAdmin ya filtró)

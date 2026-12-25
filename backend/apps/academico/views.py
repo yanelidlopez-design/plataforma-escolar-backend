@@ -44,6 +44,7 @@ from .serializers import (
 from .permissions import EsProfesorOAdmin, EsAdministrador
 from .decorators import validate_webhook_signature
 from apps.core.authentication import URLTokenAuthentication, URLTokenAsistenciaAuthentication
+from apps.core.mixins import TenantQuerysetMixin
 from apps.core.throttling import PublicBatchThrottle, PublicFormThrottle
 from .reports import (
     exportar_alumnos_excel, exportar_alumnos_pdf, exportar_alumnos_csv,
@@ -124,7 +125,7 @@ class EstadisticasDashboardAPIView(APIView):
 
 
 @swagger_auto_schema(tags=['Alumnos'])
-class AlumnosViewSet(viewsets.ModelViewSet):
+class AlumnosViewSet(TenantQuerysetMixin, viewsets.ModelViewSet):
     queryset = Alumnos.objects.all().order_by(
         'primer_apellido',
         'primer_nombre',
@@ -136,6 +137,7 @@ class AlumnosViewSet(viewsets.ModelViewSet):
     search_fields = ['cedula_escolar', 'numero_documento_identidad', 'primer_nombre', 'primer_apellido']
     ordering_fields = ['primer_apellido', 'primer_nombre']
     filter_fields = ['grado', 'seccion', 'estado_inscripcion']
+    tenant_lookup_field = 'institucion_id'
 
     # Encabezados únicos de las exportaciones (Excel/PDF/CSV).
     ALUMNOS_EXPORT_ENCABEZADOS = ALUMNOS_EXPORT_ENCABEZADOS
@@ -388,13 +390,14 @@ class AlumnosViewSet(viewsets.ModelViewSet):
 
 
 @swagger_auto_schema(tags=['Grupos Académicos'])
-class GruposAcademicosViewSet(viewsets.ModelViewSet):
+class GruposAcademicosViewSet(TenantQuerysetMixin, viewsets.ModelViewSet):
     queryset = GruposAcademicos.objects.select_related(
         'periodo', 'grado', 'seccion', 'turno', 'profesor_director'
     ).order_by('grado__nombre_grado', 'seccion__nombre_seccion', 'id_grupo')
     serializer_class = GruposAcademicosSerializer
     permission_classes = [EsAdministrador]
     filterset_fields = ['periodo', 'grado', 'seccion', 'turno', 'profesor_director']
+    tenant_lookup_field = 'institucion_id'
 
     @swagger_auto_schema(
         operation_description='Obtener alumnos activos en un grupo académico',
@@ -426,7 +429,7 @@ class GruposAcademicosViewSet(viewsets.ModelViewSet):
 
 
 @swagger_auto_schema(tags=['Inscripciones'])
-class InscripcionesViewSet(viewsets.ModelViewSet):
+class InscripcionesViewSet(TenantQuerysetMixin, viewsets.ModelViewSet):
     queryset = Inscripciones.objects.select_related(
         'alumno', 'grupo', 'grupo__periodo', 'grupo__grado', 'grupo__seccion', 'grupo__turno'
     )
@@ -434,6 +437,7 @@ class InscripcionesViewSet(viewsets.ModelViewSet):
     permission_classes = [EsProfesorOAdmin]
     filterset_fields = ['estado_inscripcion', 'alumno', 'grupo']
     search_fields = ['alumno__primer_nombre', 'alumno__primer_apellido', 'alumno__cedula_escolar']
+    tenant_lookup_field = 'alumno__institucion_id'
 
     # Cabeceras comunes de las exportaciones (Excel/PDF/CSV).
     EXPORT_ENCABEZADOS = INSCRIPCIONES_EXPORT_ENCABEZADOS
@@ -817,12 +821,13 @@ class CriteriosEvaluacionAdminAPIView(EvaluacionesCualitativasAdminAPIView):
 
 
 @swagger_auto_schema(tags=['Calificaciones'])
-class CalificacionesViewSet(viewsets.ModelViewSet):
+class CalificacionesViewSet(TenantQuerysetMixin, viewsets.ModelViewSet):
     queryset = Calificaciones.objects.select_related('inscripcion__alumno', 'profesor')
     serializer_class = CalificacionesSerializer
     permission_classes = [EsProfesorOAdmin]
     filterset_fields = ['inscripcion', 'id_profesor', 'calificacion']
     search_fields = ['inscripcion__alumno__primer_nombre', 'inscripcion__alumno__primer_apellido']
+    tenant_lookup_field = 'inscripcion__alumno__institucion_id'
 
     @swagger_auto_schema(
         operation_description='Obtener calificaciones por alumno',
@@ -842,13 +847,14 @@ class CalificacionesViewSet(viewsets.ModelViewSet):
         return Response(serializer.data)
 
 @swagger_auto_schema(tags=['Asistencias'])
-class AsistenciasViewSet(viewsets.ModelViewSet):
+class AsistenciasViewSet(TenantQuerysetMixin, viewsets.ModelViewSet):
     queryset = Asistencias.objects.select_related('alumno', 'grupo', 'grupo__grado', 'grupo__seccion', 'profesor_registro')
     serializer_class = AsistenciasSerializer
     permission_classes = [EsProfesorOAdmin]
     filterset_fields = ['fecha', 'alumno', 'grupo', 'estado']
     search_fields = ['alumno__primer_nombre', 'alumno__primer_apellido', 'alumno__cedula_escolar']
     pagination_class = None
+    tenant_lookup_field = 'alumno__institucion_id'
 
     def get_queryset(self):
         """

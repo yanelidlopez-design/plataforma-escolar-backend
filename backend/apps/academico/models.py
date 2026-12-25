@@ -29,6 +29,7 @@ class Alumnos(models.Model):
         db_column='id_institucion',
         null=True,
         blank=True,
+        default=1,
         db_constraint=False,
     )
     id_direccion_residencia = models.ForeignKey(
@@ -117,6 +118,7 @@ class GruposAcademicos(models.Model):
         db_column='id_institucion',
         null=True,
         blank=True,
+        default=1,
         db_constraint=False,
     )
 

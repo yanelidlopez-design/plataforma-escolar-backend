@@ -73,23 +73,70 @@ def _estilos():
     )
 
 
-def _datos_institucionales():
+def _datos_institucionales(institucion=None, institucion_id=None):
+    from apps.core.models import Institucion
+
+    if institucion is None:
+        target_id = institucion_id or 1
+        try:
+            institucion = Institucion.objects.filter(pk=target_id).first()
+            if institucion is None and target_id != 1:
+                institucion = Institucion.objects.filter(pk=1).first()
+        except Exception:  # nosec B101
+            logger.debug('Error obteniendo Institucion', exc_info=True)
+            institucion = None
+
     try:
         config = ConfiguracionInstitucional.get_solo()
     except Exception:  # nosec B101
         logger.debug('Error obteniendo ConfiguracionInstitucional', exc_info=True)
         config = None
 
-    if config:
+    def _pick(inst_val, cfg_val, fallback):
+        return inst_val or cfg_val or fallback
+
+    if institucion is not None or config is not None:
         return {
-            'nombre_institucion': config.nombre_institucion,
-            'municipio': config.municipio,
-            'parroquia': config.parroquia,
-            'cdce_estadal': config.cdce_estadal,
-            'director_institucion_nombre': config.director_institucion_nombre,
-            'director_institucion_cedula': config.director_institucion_cedula,
-            'director_cdce_nombre': config.director_cdce_nombre,
-            'director_cdce_cedula': config.director_cdce_cedula,
+            'nombre_institucion': _pick(
+                getattr(institucion, 'nombre', None),
+                getattr(config, 'nombre_institucion', None),
+                '_______________________',
+            ),
+            'municipio': _pick(
+                getattr(institucion, 'municipio', None),
+                getattr(config, 'municipio', None),
+                '_______________________',
+            ),
+            'parroquia': _pick(
+                getattr(institucion, 'parroquia', None),
+                getattr(config, 'parroquia', None),
+                '_______________________',
+            ),
+            'cdce_estadal': _pick(
+                getattr(institucion, 'cdce_estadal', None),
+                getattr(config, 'cdce_estadal', None),
+                '_______________________',
+            ),
+            'director_institucion_nombre': _pick(
+                getattr(institucion, 'director_nombre', None),
+                getattr(config, 'director_institucion_nombre', None),
+                '_______________________',
+            ),
+            'director_institucion_cedula': _pick(
+                getattr(institucion, 'director_cedula', None),
+                getattr(config, 'director_institucion_cedula', None),
+                'V.-__________',
+            ),
+            'director_cdce_nombre': _pick(
+                getattr(institucion, 'director_cdce_nombre', None),
+                getattr(config, 'director_cdce_nombre', None),
+                '_______________________',
+            ),
+            'director_cdce_cedula': _pick(
+                getattr(institucion, 'director_cdce_cedula', None),
+                getattr(config, 'director_cdce_cedula', None),
+                'V.-__________',
+            ),
         }
     return {
         'nombre_institucion': '_______________________',
@@ -116,7 +163,9 @@ def _constancia_story(alumno_objeto, constancia_objeto, estilos, lugar_expedicio
         estilo_membrete_4, estilo_titulo, estilo_cuerpo, estilo_firma,
     ) = estilos
 
-    datos_inst = _datos_institucionales()
+    datos_inst = _datos_institucionales(
+        institucion_id=getattr(alumno_objeto, 'institucion_id', None)
+    )
     director_nombre = escape(datos_inst['director_institucion_nombre'])
     director_cedula = escape(datos_inst['director_institucion_cedula'])
     nombre_plantel = escape(datos_inst['nombre_institucion'])
@@ -271,7 +320,9 @@ def generar_pdf_constancia_procesion(alumno_objeto, constancia_objeto, lugar_exp
         topMargin=2.5 * cm,
         bottomMargin=2.5 * cm,
         title=f'Constancia de Procesion - {alumno_objeto}',
-        author=_datos_institucionales()['nombre_institucion'],
+        author=_datos_institucionales(
+            institucion_id=getattr(alumno_objeto, 'institucion_id', None)
+        )['nombre_institucion'],
         subject='Constancia de Procesion en el Nivel de Educacion Primaria',
     )
 
@@ -464,7 +515,9 @@ def generar_xlsx_constancia_procesion(
     lugar_expedicion_override=None,
 ):
     """Genera un archivo Excel (.xlsx) con una constancia de prosecución lista para imprimir."""
-    datos_inst = _datos_institucionales()
+    datos_inst = _datos_institucionales(
+        institucion_id=getattr(alumno_objeto, 'institucion_id', None)
+    )
     cuerpo_texto, expedicion_texto, firma_datos = _constancia_excel_body_text(
         alumno_objeto, constancia_objeto, datos_inst, lugar_expedicion_override
     )
@@ -580,6 +633,7 @@ def generar_xlsx_constancias_lote(constancias_queryset, lugar_expedicion_overrid
 
     wb = Workbook()
     wb.remove(wb.active)
+    datos_inst_cache = {}
 
     for constancia in constancias:
         alumno = constancia.alumno
@@ -598,7 +652,10 @@ def generar_xlsx_constancias_lote(constancias_queryset, lugar_expedicion_overrid
 
         ws = wb.create_sheet(title=nombre_hoja)
 
-        datos_inst = _datos_institucionales()
+        inst_id = getattr(alumno, 'institucion_id', None) or 1
+        if inst_id not in datos_inst_cache:
+            datos_inst_cache[inst_id] = _datos_institucionales(institucion_id=inst_id)
+        datos_inst = datos_inst_cache[inst_id]
         cuerpo_texto, expedicion_texto, firma_datos = _constancia_excel_body_text(
             alumno, constancia, datos_inst, lugar_expedicion_override
         )

@@ -101,6 +101,7 @@ class PeriodosAcademicos(models.Model):
         db_column='id_institucion',
         null=True,
         blank=True,
+        default=1,
         db_constraint=False,
     )
 
@@ -155,6 +156,7 @@ class GradosAcademicos(models.Model):
         db_column='id_institucion',
         null=True,
         blank=True,
+        default=1,
         db_constraint=False,
     )
 
@@ -204,6 +206,7 @@ class Usuarios(models.Model):
         db_column='id_institucion',
         null=True,
         blank=True,
+        default=1,
         db_constraint=False,
     )
 

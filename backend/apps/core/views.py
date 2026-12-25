@@ -59,6 +59,7 @@ from apps.academico.serializers import ConfiguracionAsistenciaPublicaSerializer
 from .throttling import PublicFormThrottle
 from apps.core.services.notificaciones import enviar_correo_sistema
 from apps.core.services.notificaciones import notificar_nuevo_ticket_buzon
+from apps.core.mixins import TenantQuerysetMixin
 
 @swagger_auto_schema(method='post', tags=['Authentication'])
 @api_view(['POST'])
@@ -66,7 +67,7 @@ from apps.core.services.notificaciones import notificar_nuevo_ticket_buzon
 @permission_classes([permissions.AllowAny])
 def custom_token_obtain(request):
     """Custom token endpoint for Usuarios model with nombre_usuario field"""
-    username = request.data.get('username')
+    username = request.data.get('username') or request.data.get('nombre_usuario')
     password = request.data.get('password')
 
     if not username or not password:
@@ -77,47 +78,83 @@ def custom_token_obtain(request):
 
     try:
         user = Usuarios.objects.get(nombre_usuario=username)
-        if user.check_password(password) and user.activo:
-            refresh = RefreshToken.for_user(user)
-            access_token = str(refresh.access_token)
-            refresh_token = str(refresh)
-
-            # Set access_token as HttpOnly cookie
-            response = Response({
-                # 'access' también en el body: en dev el frontend corre en otro
-                # origen (p. ej. :5173) y las cookies SameSite=Lax no viajan en
-                # XHR cross-origin, así que el cliente usa Authorization: Bearer.
-                'access': access_token,
-                'refresh': refresh_token,
-                'user': {
-                    'username': user.nombre_usuario,
-                    'id_usuario': user.id_usuario,
-                    'activo': user.activo
-                }
-            })
-
-            # Use secure=True in production, secure=False in development
-            secure_cookie = not settings.DEBUG
-            response.set_cookie(
-                'access_token',
-                access_token,
-                httponly=True,
-                secure=secure_cookie,
-                samesite='Lax',
-                max_age=60 * 15  # 15 minutes (same as JWT access token lifetime)
-            )
-
-            return response
-        else:
-            return Response(
-                {'detail': 'Invalid credentials'},
-                status=status.HTTP_401_UNAUTHORIZED
-            )
     except Usuarios.DoesNotExist:
         return Response(
             {'detail': 'Invalid credentials'},
             status=status.HTTP_401_UNAUTHORIZED
         )
+
+    if not user.check_password(password) or not user.activo:
+        return Response(
+            {'detail': 'Invalid credentials'},
+            status=status.HTTP_401_UNAUTHORIZED
+        )
+
+    # Multi-tenant: validar que la institución no esté suspendida
+    # (salvo que el usuario sea SUPERADMIN)
+    es_superadmin = (
+        user.rol == 'SUPERADMIN' or getattr(user, 'is_superuser', False)
+    )
+    institucion = getattr(user, 'institucion', None)
+    if institucion is not None and not institucion.activo and not es_superadmin:
+        return Response(
+            {'detail': (
+                'El acceso para esta institución educativa se encuentra '
+                'suspendido. Contacte al soporte de G.A.A.E.'
+            )},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+
+    refresh = RefreshToken.for_user(user)
+    access_token = str(refresh.access_token)
+    refresh_token = str(refresh)
+
+    # Inyectar claims de institución en el token de acceso
+    from rest_framework_simplejwt.tokens import AccessToken
+    access = AccessToken()
+    access['user_id'] = user.id_usuario
+    token_institucion = getattr(user, 'institucion', None)
+    access['institucion_id'] = (
+        getattr(token_institucion, 'id_institucion', None) or 1
+    )
+    access['institucion_nombre'] = (
+        getattr(token_institucion, 'nombre', None)
+        or 'Gestión Académica y Administrativa Escolar'
+    )
+    access['es_superadmin'] = bool(es_superadmin)
+    access['rol'] = user.rol
+    access_token = str(access)
+
+    # Set access_token as HttpOnly cookie
+    response = Response({
+        # 'access' también en el body: en dev el frontend corre en otro
+        # origen (p. ej. :5173) y las cookies SameSite=Lax no viajan en
+        # XHR cross-origin, así que el cliente usa Authorization: Bearer.
+        'access': access_token,
+        'refresh': refresh_token,
+        'user': {
+            'username': user.nombre_usuario,
+            'id_usuario': user.id_usuario,
+            'activo': user.activo,
+            'institucion_id': access['institucion_id'],
+            'institucion_nombre': access['institucion_nombre'],
+            'es_superadmin': access['es_superadmin'],
+            'rol': user.rol,
+        }
+    })
+
+    # Use secure=True in production, secure=False in development
+    secure_cookie = not settings.DEBUG
+    response.set_cookie(
+        'access_token',
+        access_token,
+        httponly=True,
+        secure=secure_cookie,
+        samesite='Lax',
+        max_age=60 * 15  # 15 minutes (same as JWT access token lifetime)
+    )
+
+    return response
 
 
 class CustomTokenObtainPairView(TokenObtainPairView):
@@ -145,6 +182,22 @@ class CustomTokenObtainPairView(TokenObtainPairView):
         data = serializer.validated_data
         user = serializer.user
 
+        # Multi-tenant: extraer claims del token de acceso
+        access_token_str = data.get('access', '')
+        try:
+            from rest_framework_simplejwt.tokens import AccessToken
+            decoded = AccessToken(access_token_str)
+            institucion_id = decoded.get('institucion_id', 1)
+            institucion_nombre = decoded.get(
+                'institucion_nombre',
+                'Gestión Académica y Administrativa Escolar',
+            )
+            es_superadmin = decoded.get('es_superadmin', False)
+        except Exception:
+            institucion_id = 1
+            institucion_nombre = 'Gestión Académica y Administrativa Escolar'
+            es_superadmin = False
+
         response = Response({
             'access': data['access'],
             'refresh': data.get('refresh'),
@@ -152,6 +205,10 @@ class CustomTokenObtainPairView(TokenObtainPairView):
                 'username': user.nombre_usuario,
                 'id_usuario': user.id_usuario,
                 'activo': user.activo,
+                'institucion_id': institucion_id,
+                'institucion_nombre': institucion_nombre,
+                'es_superadmin': es_superadmin,
+                'rol': user.rol,
             },
         })
 
@@ -162,7 +219,7 @@ class CustomTokenObtainPairView(TokenObtainPairView):
             httponly=True,
             secure=secure_cookie,
             samesite='Lax',
-            max_age=60 * 15,  # 15 minutes (same as JWT access token lifetime)
+            max_age=60 * 15,
         )
         return response
 
@@ -325,11 +382,12 @@ class ConfiguracionPlantelViewSet(viewsets.ModelViewSet):
 
 
 @swagger_auto_schema(tags=['Periodos Académicos'])
-class PeriodosAcademicosViewSet(viewsets.ModelViewSet):
+class PeriodosAcademicosViewSet(TenantQuerysetMixin, viewsets.ModelViewSet):
     queryset = PeriodosAcademicos.objects.all()
     serializer_class = PeriodosAcademicosSerializer
     permission_classes = [EsAdministrador]
     pagination_class = None
+    tenant_lookup_field = 'institucion_id'
 
 
 @swagger_auto_schema(tags=['Niveles Educativos'])
@@ -349,11 +407,12 @@ class TurnosViewSet(viewsets.ModelViewSet):
 
 
 @swagger_auto_schema(tags=['Grados Académicos'])
-class GradosAcademicosViewSet(viewsets.ModelViewSet):
+class GradosAcademicosViewSet(TenantQuerysetMixin, viewsets.ModelViewSet):
     queryset = GradosAcademicos.objects.select_related('id_nivel').all()
     serializer_class = GradosAcademicosSerializer
     permission_classes = [EsAdministrador]
     pagination_class = None
+    tenant_lookup_field = 'institucion_id'
 
 
 @swagger_auto_schema(tags=['Secciones'])
@@ -365,10 +424,11 @@ class SeccionesViewSet(viewsets.ModelViewSet):
 
 
 @swagger_auto_schema(tags=['Usuarios'])
-class UsuariosViewSet(viewsets.ModelViewSet):
+class UsuariosViewSet(TenantQuerysetMixin, viewsets.ModelViewSet):
     queryset = Usuarios.objects.all()
     serializer_class = UsuariosSerializer
     permission_classes = [EsAdministrador]
+    tenant_lookup_field = 'institucion_id'
 
     @action(detail=False, methods=['get'], permission_classes=[permissions.IsAuthenticated])
     def me(self, request):
@@ -586,7 +646,7 @@ from django.db import transaction
 import traceback
 
 
-class BuzonSoporteListCreateAPIView(ListCreateAPIView):
+class BuzonSoporteListCreateAPIView(TenantQuerysetMixin, ListCreateAPIView):
     """
     GET /api/core/buzon/   → Listar reportes (filtrable por tipo, estado)
     POST /api/core/buzon/  → Crear un nuevo reporte (autenticado o público)
@@ -598,6 +658,7 @@ class BuzonSoporteListCreateAPIView(ListCreateAPIView):
     ordering_fields = ['fecha_creacion', 'estado', 'tipo']
     ordering = ['-fecha_creacion']
     pagination_class = None
+    tenant_lookup_field = 'institucion_id'
 
     def get_throttles(self):
         if self.request.method == 'POST':

@@ -393,6 +393,11 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
     Busca el usuario por nombre_usuario o por email (ambos son únicos en Usuarios).
     Verifica la contraseña con check_password y construye el token directamente,
     sin volver a llamar a authenticate() del padre (que buscaría en auth.User).
+
+    Multi-tenant: inyecta 'institucion_id', 'institucion_nombre' y 'es_superadmin'
+    en el token y en la respuesta de login. Rechaza el acceso si la institución
+    del usuario está suspendida (institucion.activo = False) y el usuario no es
+    SUPERADMIN.
     """
 
     def validate(self, attrs):
@@ -414,16 +419,52 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
             except Usuarios.DoesNotExist:
                 pass
 
-        if user and user.check_password(password) and user.activo:
-            self.user = user
-            data = {}
-            refresh = self.get_token(self.user)
-            data['refresh'] = str(refresh)
-            data['access'] = str(refresh.access_token)
-            return data
+        if not user or not user.check_password(password) or not user.activo:
+            from rest_framework.exceptions import AuthenticationFailed
+            raise AuthenticationFailed('Invalid credentials')
 
-        from rest_framework.exceptions import AuthenticationFailed
-        raise AuthenticationFailed('Invalid credentials')
+        # Multi-tenant: validar que la institución no esté suspendida
+        # (salvo que el usuario sea SUPERADMIN)
+        es_superadmin = (
+            user.rol == 'SUPERADMIN' or getattr(user, 'is_superuser', False)
+        )
+        institucion = getattr(user, 'institucion', None)
+        if institucion is not None and not institucion.activo and not es_superadmin:
+            raise serializers.ValidationError(
+                {'detail': (
+                    'El acceso para esta institución educativa se encuentra '
+                    'suspendido. Contacte al soporte de G.A.A.E.'
+                )}
+            )
+
+        self.user = user
+        refresh = self.get_token(self.user)
+        data = {}
+        data['refresh'] = str(refresh)
+        data['access'] = str(refresh.access_token)
+        return data
+
+    @classmethod
+    def get_token(cls, user):
+        token = super().get_token(user)
+
+        # Multi-tenant: claims del token
+        institucion = getattr(user, 'institucion', None)
+        institucion_id = getattr(institucion, 'id_institucion', None) or 1
+        institucion_nombre = (
+            getattr(institucion, 'nombre', None)
+            or 'Gestión Académica y Administrativa Escolar'
+        )
+        es_superadmin = (
+            user.rol == 'SUPERADMIN' or getattr(user, 'is_superuser', False)
+        )
+
+        token['institucion_id'] = institucion_id
+        token['institucion_nombre'] = institucion_nombre
+        token['es_superadmin'] = bool(es_superadmin)
+        token['rol'] = user.rol
+
+        return token
 
 
 class CustomBackend(ModelBackend):

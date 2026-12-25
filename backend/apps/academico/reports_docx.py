@@ -200,12 +200,15 @@ def _titulo_case(texto: Optional[str]) -> str:
     return str(texto).strip().title()
 
 
-def _datos_institucionales():
-    """Recupera la configuración institucional singleton con normalización .title().
+def _datos_institucionales(institucion=None, institucion_id=None):
+    """Recupera la configuración institucional desde Institucion (con fallback a pk=1
+    y ConfiguracionInstitucional) y normalización .title().
 
     Si no hay registro en BD, usa los datos oficiales del plantel como fallback:
     E.B. Creación San José, Calabozo - El Calvario, Cod. DEA OD12431208.
     """
+    from apps.core.models import Institucion
+
     # Datos oficiales de fallback del plantel (según especificaciones del Informe Descriptivo)
     FALLBACK = {
         'nombre_institucion': 'E.B Creación San José',
@@ -223,33 +226,80 @@ def _datos_institucionales():
         'director_cdce_cedula': '__________',
     }
 
+    if institucion is None:
+        target_id = institucion_id or 1
+        try:
+            institucion = Institucion.objects.filter(pk=target_id).first()
+            if institucion is None and target_id != 1:
+                institucion = Institucion.objects.filter(pk=1).first()
+        except Exception:
+            logger.debug('Error obteniendo Institucion', exc_info=True)
+            institucion = None
+
     try:
         config = ConfiguracionInstitucional.get_solo()
     except Exception:
         logger.debug('Error obteniendo ConfiguracionInstitucional', exc_info=True)
         config = None
 
-    if config:
-        def _campo_o_fallback(valor, clave_fallback):
+    if institucion is not None or config is not None:
+        def _campo_o_fallback(inst_val, cfg_val, clave_fallback):
+            valor = inst_val or cfg_val
             resultado = _titulo_case(valor) if valor else ''
             if not resultado or resultado == '_______________________':
                 return FALLBACK[clave_fallback]
             return resultado
 
         return {
-            'nombre_institucion': _campo_o_fallback(config.nombre_institucion, 'nombre_institucion'),
-            'municipio': _campo_o_fallback(config.municipio, 'municipio'),
-            'parroquia': _campo_o_fallback(config.parroquia, 'parroquia'),
-            'cdce_estadal': _campo_o_fallback(config.cdce_estadal, 'cdce_estadal'),
+            'nombre_institucion': _campo_o_fallback(
+                getattr(institucion, 'nombre', None),
+                getattr(config, 'nombre_institucion', None),
+                'nombre_institucion',
+            ),
+            'municipio': _campo_o_fallback(
+                getattr(institucion, 'municipio', None),
+                getattr(config, 'municipio', None),
+                'municipio',
+            ),
+            'parroquia': _campo_o_fallback(
+                getattr(institucion, 'parroquia', None),
+                getattr(config, 'parroquia', None),
+                'parroquia',
+            ),
+            'cdce_estadal': _campo_o_fallback(
+                getattr(institucion, 'cdce_estadal', None),
+                getattr(config, 'cdce_estadal', None),
+                'cdce_estadal',
+            ),
             'direccion': getattr(config, 'direccion', None) or FALLBACK['direccion'],
             'correo': getattr(config, 'correo', None) or FALLBACK['correo'],
-            'cod_dea': getattr(config, 'cod_dea', None) or FALLBACK['cod_dea'],
+            'cod_dea': (
+                getattr(institucion, 'codigo_dea', None)
+                or getattr(config, 'cod_dea', None)
+                or FALLBACK['cod_dea']
+            ),
             'logo': getattr(config, 'logo', None),
-            'director_institucion_nombre': _campo_o_fallback(config.director_institucion_nombre, 'director_institucion_nombre'),
-            'director_institucion_cedula': (config.director_institucion_cedula or FALLBACK['director_institucion_cedula']).upper(),
+            'director_institucion_nombre': _campo_o_fallback(
+                getattr(institucion, 'director_nombre', None),
+                getattr(config, 'director_institucion_nombre', None),
+                'director_institucion_nombre',
+            ),
+            'director_institucion_cedula': (
+                getattr(institucion, 'director_cedula', None)
+                or getattr(config, 'director_institucion_cedula', None)
+                or FALLBACK['director_institucion_cedula']
+            ).upper(),
             'director_cargo': getattr(config, 'director_cargo', None) or FALLBACK['director_cargo'],
-            'director_cdce_nombre': _campo_o_fallback(config.director_cdce_nombre, 'director_cdce_nombre'),
-            'director_cdce_cedula': (config.director_cdce_cedula or FALLBACK['director_cdce_cedula']).upper(),
+            'director_cdce_nombre': _campo_o_fallback(
+                getattr(institucion, 'director_cdce_nombre', None),
+                getattr(config, 'director_cdce_nombre', None),
+                'director_cdce_nombre',
+            ),
+            'director_cdce_cedula': (
+                getattr(institucion, 'director_cdce_cedula', None)
+                or getattr(config, 'director_cdce_cedula', None)
+                or FALLBACK['director_cdce_cedula']
+            ).upper(),
         }
     return dict(FALLBACK)
 
@@ -400,7 +450,9 @@ def _configurar_cabecera_pie_pagina(
 
 def _agregar_cuerpo_constancia(doc, alumno: Alumnos, constancia: ConstanciaProsecucionFinal):
     """Genera el contenido formal de una constancia de prosecución."""
-    datos_inst = _datos_institucionales()
+    datos_inst = _datos_institucionales(
+        institucion_id=getattr(alumno, 'institucion_id', None)
+    )
 
     # Nombre completo del alumno (apellidos y nombres con .title())
     nombre_alumno = ' '.join(
@@ -870,7 +922,9 @@ def _agregar_cuerpo_boleta_cualitativa(
     Usa tablas independientes con anchos fijos exactos (total 18.5 cm)
     para evitar desajustes de columnas en Word.
     """
-    datos_inst = datos_institucionales or _datos_institucionales()
+    datos_inst = datos_institucionales or _datos_institucionales(
+        institucion_id=getattr(alumno, 'institucion_id', None)
+    )
     datos_grupo = datos_grupo or {}
 
     # ---------- Datos del lapso ----------
@@ -1338,11 +1392,14 @@ def generar_docx_boletas_lote(
     """
     doc = docx.Document()
     _configurar_documento_boleta(doc)
-    datos_inst = _datos_institucionales()
+    datos_inst_cache = {}
 
     lista = list(items)
     total = len(lista)
     for idx, (alumno, periodo, evaluaciones, datos_grupo, aprendizajes) in enumerate(lista):
+        inst_id = getattr(alumno, 'institucion_id', None) or 1
+        if inst_id not in datos_inst_cache:
+            datos_inst_cache[inst_id] = _datos_institucionales(institucion_id=inst_id)
         _agregar_cuerpo_boleta_cualitativa(
             doc,
             alumno=alumno,
@@ -1350,7 +1407,7 @@ def generar_docx_boletas_lote(
             evaluaciones=evaluaciones,
             datos_grupo=datos_grupo,
             aprendizajes_alcanzados=aprendizajes,
-            datos_institucionales=datos_inst,
+            datos_institucionales=datos_inst_cache[inst_id],
         )
         if idx < total - 1:
             doc.add_page_break()

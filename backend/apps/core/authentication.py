@@ -48,12 +48,34 @@ class UsuariosJWTAuthentication(JWTAuthentication):
             )
 
         try:
-            return Usuarios.objects.get(id_usuario=user_id, activo=True)
+            user = Usuarios.objects.get(id_usuario=user_id, activo=True)
         except Usuarios.DoesNotExist:
             raise AuthenticationFailed(
                 _('Usuario no encontrado o inactivo.'),
                 code='user_not_found',
             )
+
+        # Multi-tenant: exponer institucion_id, institucion_nombre y es_superadmin
+        institucion = getattr(user, 'institucion', None)
+        user.institucion_id = getattr(institucion, 'id_institucion', None) or 1
+        user.institucion_nombre = (
+            getattr(institucion, 'nombre', None)
+            or 'Gestión Académica y Administrativa Escolar'
+        )
+        user.es_superadmin = (
+            user.rol == 'SUPERADMIN' or getattr(user, 'is_superuser', False)
+        )
+
+        if institucion is not None and not institucion.activo and not user.es_superadmin:
+            raise AuthenticationFailed(
+                _(
+                    'El acceso para esta institución educativa se encuentra '
+                    'suspendido. Contacte al soporte de G.A.A.E.'
+                ),
+                code='institution_suspended',
+            )
+
+        return user
 
 
 class TokenDocenteUser:

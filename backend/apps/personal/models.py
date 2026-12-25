@@ -90,6 +90,7 @@ class Profesores(models.Model):
         db_column='id_institucion',
         null=True,
         blank=True,
+        default=1,
         db_constraint=False,
     )
     primer_nombre = models.CharField(max_length=100, db_column='primer_nombre')

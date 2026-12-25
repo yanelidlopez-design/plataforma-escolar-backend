@@ -14,7 +14,7 @@ from django.db import connection
 
 from apps.academico.models import Alumnos
 from apps.academico.models import GruposAcademicos
-from apps.core.models import Direcciones, Usuarios
+from apps.core.models import Direcciones, Usuarios, Institucion
 from apps.core.models import GradosAcademicos
 from apps.core.models import NivelesEducativos
 from apps.core.models import PeriodosAcademicos
@@ -43,6 +43,13 @@ MODELOS_LEGACY = [
     AlumnoRepresentante,
     GruposAcademicos,
 ]
+
+
+@pytest.fixture(autouse=True)
+def asegurar_institucion_predeterminada(db):
+    """Crea la Institución #1 si no existe (requerida por FK default=1)."""
+    if not Institucion.objects.filter(pk=1).exists():
+        Institucion.objects.create(pk=1, nombre='Institución Predeterminada')
 
 
 @pytest.fixture
