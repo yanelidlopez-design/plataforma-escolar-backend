@@ -110,11 +110,13 @@ class Command(BaseCommand):
                 self.stdout.write(
                     f'[INFO] Agregando columna id_institucion a la tabla legacy {tabla}...'
                 )
+                tabla_sql = connection.ops.quote_name(tabla)
                 cursor.execute(
-                    f'ALTER TABLE `{tabla}` ADD COLUMN `id_institucion` INT NULL DEFAULT 1'
+                    'ALTER TABLE ' + tabla_sql + ' ADD COLUMN `id_institucion` INT NULL DEFAULT 1'
                 )
                 cursor.execute(
-                    f'UPDATE `{tabla}` SET `id_institucion` = 1 WHERE `id_institucion` IS NULL'
+                    'UPDATE ' + tabla_sql + ' SET `id_institucion` = 1 '  # nosec B608
+                    'WHERE `id_institucion` IS NULL'
                 )
                 self.stdout.write(
                     self.style.SUCCESS(

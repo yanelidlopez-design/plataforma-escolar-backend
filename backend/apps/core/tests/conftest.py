@@ -62,12 +62,14 @@ def tablas_legacy_from_academico(transactional_db):
         with connection.cursor() as cursor2:
             for tabla in tablas_con_institucion:
                 columnas = [col[1] for col in cursor2.execute(
-                    f'PRAGMA table_info("{tabla}")').fetchall()]
+                    'PRAGMA table_info(' + connection.ops.quote_name(tabla) + ')').fetchall()]
                 if 'id_institucion' not in columnas:
                     cursor2.execute(
-                        f'ALTER TABLE "{tabla}" ADD COLUMN id_institucion INTEGER')
+                        'ALTER TABLE ' + connection.ops.quote_name(tabla)
+                        + ' ADD COLUMN id_institucion INTEGER')
                     cursor2.execute(
-                        f'UPDATE "{tabla}" SET id_institucion = 1')
+                        'UPDATE ' + connection.ops.quote_name(tabla)  # nosec B608
+                        + ' SET id_institucion = 1')
     finally:
         with connection.cursor() as cursor:
             cursor.execute('PRAGMA foreign_keys = ON')
@@ -78,7 +80,8 @@ def tablas_legacy_from_academico(transactional_db):
     try:
         for modelo in reversed(MODELOS_LEGACY):
             with connection.cursor() as cursor:
-                cursor.execute(f'DELETE FROM "{modelo._meta.db_table}"')
+                cursor.execute(
+                    'DELETE FROM ' + connection.ops.quote_name(modelo._meta.db_table))  # nosec B608
     finally:
         with connection.cursor() as cursor:
             cursor.execute('PRAGMA foreign_keys = ON')
