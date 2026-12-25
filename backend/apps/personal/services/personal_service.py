@@ -30,7 +30,7 @@ class PersonalService:
 
     @staticmethod
     @transaction.atomic
-    def crear_personal_con_usuario(validated_data, email_solicitado) -> Profesores:
+    def crear_personal_con_usuario(validated_data, email_solicitado, institucion_id=None) -> Profesores:
         """
         Crea el Personal (y su Usuario vinculado si no venía en el payload).
 
@@ -38,6 +38,8 @@ class PersonalService:
             validated_data: ``serializer.validated_data`` de ProfesoresSerializer.
             email_solicitado: email sugerido por el cliente (``request.data['email']``);
                 se usa solo si es nuevo en la BD legacy.
+            institucion_id: identificador opcional de institución para forzar
+                el tenant en registros públicos.
 
         Returns:
             La instancia de ``Profesores`` creada (o la persistida con el
@@ -51,9 +53,21 @@ class PersonalService:
         hijos = data.pop('hijos', [])
         id_usuario = data.pop('id_usuario', None)
 
+        inst_obj = data.pop('institucion', None)
+        resolved_inst_id = (
+            institucion_id
+            or data.pop('institucion_id', None)
+            or getattr(inst_obj, 'pk', None)
+            or 1
+        )
+
         if id_usuario:
             # El payload trae el vínculo: solo se persiste el Profesor.
-            personal = Profesores.objects.create(**data, id_usuario=id_usuario)
+            personal = Profesores.objects.create(
+                **data,
+                id_usuario=id_usuario,
+                institucion_id=resolved_inst_id,
+            )
             PersonalService._guardar_hijos(personal, hijos)
             return personal
 
@@ -84,8 +98,13 @@ class PersonalService:
             email=email,
             rol=rol,
             activo=True,
+            institucion_id=resolved_inst_id,
         )
-        personal = Profesores.objects.create(**data, id_usuario=usuario)
+        personal = Profesores.objects.create(
+            **data,
+            id_usuario=usuario,
+            institucion_id=resolved_inst_id,
+        )
         PersonalService._guardar_hijos(personal, hijos)
         return personal
 

@@ -103,7 +103,7 @@ class TestRegistroPublicoPersonalPublico:
         assert data['valido'] is True
         assert data['activo'] is True
         assert data['token_acceso'] == enlace.token_acceso
-        assert data['nombre_institucion'] == 'Plataforma Escolar'
+        assert data['nombre_institucion'] == 'Institución Predeterminada'
         assert isinstance(data['categorias_validas'], list)
         assert 'Profesor / Docente' in data['categorias_validas']
         assert 'Obrero' in data['categorias_validas']

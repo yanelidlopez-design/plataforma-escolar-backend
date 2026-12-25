@@ -480,37 +480,49 @@ logger = logging.getLogger(__name__)
 
 
 @swagger_auto_schema(tags=['Configuración Asistencia Pública'])
-class ConfiguracionAsistenciaPublicaViewSet(viewsets.ModelViewSet):
+class ConfiguracionAsistenciaPublicaViewSet(TenantQuerysetMixin, viewsets.ModelViewSet):
     """CRUD para la configuración de enlace público de asistencia.
-    Automatiza la generación diaria del enlace activo de asistencia.
+    Automatiza la generación diaria del enlace activo de asistencia por institución.
     """
     queryset = ConfiguracionAsistenciaPublica.objects.all()
     serializer_class = ConfiguracionAsistenciaPublicaSerializer
     permission_classes = [EsAdministrador]
     pagination_class = None
+    tenant_lookup_field = 'institucion_id'
 
-    def _asegurar_enlace_hoy(self):
-        """Verifica si ya existe un enlace activo para hoy. Si no, lo crea automáticamente."""
+    def _asegurar_enlace_hoy(self, institucion_id):
+        """Verifica si ya existe un enlace activo para hoy en la institución. Si no, lo crea."""
         today = timezone.localdate()
         try:
-            # Desactivar enlaces activos de fechas pasadas
-            ConfiguracionAsistenciaPublica.objects.filter(fecha_dia__lt=today, activo=True).update(activo=False)
+            # Desactivar enlaces activos de fechas pasadas de esta institución
+            ConfiguracionAsistenciaPublica.objects.filter(
+                institucion_id=institucion_id,
+                fecha_dia__lt=today,
+                activo=True,
+            ).update(activo=False)
 
-            enlace_hoy = ConfiguracionAsistenciaPublica.objects.filter(fecha_dia=today, activo=True).first()
+            enlace_hoy = ConfiguracionAsistenciaPublica.objects.filter(
+                institucion_id=institucion_id,
+                fecha_dia=today,
+                activo=True,
+            ).first()
             if not enlace_hoy:
-                existente = ConfiguracionAsistenciaPublica.objects.filter(fecha_dia=today).first()
+                existente = ConfiguracionAsistenciaPublica.objects.filter(
+                    institucion_id=institucion_id,
+                    fecha_dia=today,
+                ).first()
                 if existente:
                     existente.activo = True
                     if not existente.token_acceso:
                         existente.token_acceso = secrets.token_urlsafe(32)
                     existente.save()
                     return existente
-                else:
-                    return ConfiguracionAsistenciaPublica.objects.create(
-                        fecha_dia=today,
-                        activo=True,
-                        token_acceso=secrets.token_urlsafe(32),
-                    )
+                return ConfiguracionAsistenciaPublica.objects.create(
+                    fecha_dia=today,
+                    activo=True,
+                    token_acceso=secrets.token_urlsafe(32),
+                    institucion_id=institucion_id,
+                )
             return enlace_hoy
         except Exception as exc:
             logger.warning('No se pudo auto-generar enlace de asistencia de hoy: %s', exc)
@@ -523,20 +535,28 @@ class ConfiguracionAsistenciaPublicaViewSet(viewsets.ModelViewSet):
         2. Si no existe, lo crea automáticamente con activo=True y token seguro.
         3. Devuelve el listado actualizado.
         """
-        self._asegurar_enlace_hoy()
+        inst_id = getattr(request.user, 'institucion_id', None) or 1
+        self._asegurar_enlace_hoy(inst_id)
         return super().list(request, *args, **kwargs)
 
     def create(self, request, *args, **kwargs):
         """
-        Crea o regenera el enlace activo de hoy con valores por defecto
-        sin exigir formato de fecha ni fallar por validaciones manuales.
+        Crea o regenera el enlace activo de hoy para la institución del usuario.
         """
         today = timezone.localdate()
         token_nuevo = secrets.token_urlsafe(32)
+        inst_id = getattr(request.user, 'institucion_id', None) or 1
 
         try:
-            ConfiguracionAsistenciaPublica.objects.filter(fecha_dia__lt=today, activo=True).update(activo=False)
-            config = ConfiguracionAsistenciaPublica.objects.filter(fecha_dia=today).first()
+            ConfiguracionAsistenciaPublica.objects.filter(
+                institucion_id=institucion_id if False else inst_id,
+                fecha_dia__lt=today,
+                activo=True,
+            ).update(activo=False)
+            config = ConfiguracionAsistenciaPublica.objects.filter(
+                institucion_id=inst_id,
+                fecha_dia=today,
+            ).first()
             if config:
                 config.activo = True
                 config.token_acceso = token_nuevo
@@ -547,6 +567,7 @@ class ConfiguracionAsistenciaPublicaViewSet(viewsets.ModelViewSet):
                     fecha_dia=today,
                     activo=True,
                     token_acceso=token_nuevo,
+                    institucion_id=inst_id,
                 )
                 created = True
             serializer = self.get_serializer(config)
@@ -587,14 +608,8 @@ def asistencia_publica_token(request, token=None):
             status=status.HTTP_404_NOT_FOUND,
         )
 
-    nombre_institucion = 'Plataforma Escolar'
-    try:
-        from apps.core.models import ConfiguracionPlantel
-        plantel = ConfiguracionPlantel.objects.first()
-        if plantel and plantel.nombre_plantel:
-            nombre_institucion = plantel.nombre_plantel
-    except Exception:
-        pass
+    institucion = getattr(config, 'institucion', None) or Institucion.objects.filter(pk=1).first()
+    nombre_institucion = getattr(institucion, 'nombre', None) or 'Plataforma Escolar'
 
     return Response({
         'id': config.pk,
@@ -617,8 +632,13 @@ def asistencia_publica_link(request):
     - Retorna la URL completa (frontend + token) y el token.
     """
     today = timezone.localdate()
+    inst_id = getattr(request.user, 'institucion_id', None) or 1
     try:
-        config = ConfiguracionAsistenciaPublica.objects.get(fecha_dia=today, activo=True)
+        config = ConfiguracionAsistenciaPublica.objects.get(
+            fecha_dia=today,
+            activo=True,
+            institucion_id=inst_id,
+        )
     except ConfiguracionAsistenciaPublica.DoesNotExist:
         return Response({'detail': 'No hay enlace activo para hoy'}, status=404)
 
@@ -720,61 +740,14 @@ from rest_framework.viewsets import ViewSet
 from rest_framework.decorators import action
 
 
-class RegistroPublicoPersonalViewSet(ViewSet):
+class RegistroPublicoPersonalViewSet(TenantQuerysetMixin, viewsets.ModelViewSet):
     """CRUD administrativo para enlaces de registro público de personal."""
 
+    queryset = RegistroPublicoPersonal.objects.all()
+    serializer_class = RegistroPublicoPersonalSerializer
     permission_classes = [EsAdministrador]
-
-    def list(self, request):
-        enlaces = RegistroPublicoPersonal.objects.all()
-        serializer = RegistroPublicoPersonalSerializer(enlaces, many=True)
-        return Response(serializer.data)
-
-    def create(self, request):
-        serializer = RegistroPublicoPersonalSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        enlace = serializer.save()
-        return Response(
-            RegistroPublicoPersonalSerializer(enlace).data,
-            status=status.HTTP_201_CREATED,
-        )
-
-    def retrieve(self, request, pk=None):
-        try:
-            enlace = RegistroPublicoPersonal.objects.get(pk=pk)
-        except RegistroPublicoPersonal.DoesNotExist:
-            return Response(
-                {'detail': 'Enlace de registro de personal no encontrado.'},
-                status=status.HTTP_404_NOT_FOUND,
-            )
-        serializer = RegistroPublicoPersonalSerializer(enlace)
-        return Response(serializer.data)
-
-    def partial_update(self, request, pk=None):
-        try:
-            enlace = RegistroPublicoPersonal.objects.get(pk=pk)
-        except RegistroPublicoPersonal.DoesNotExist:
-            return Response(
-                {'detail': 'Enlace de registro de personal no encontrado.'},
-                status=status.HTTP_404_NOT_FOUND,
-            )
-        serializer = RegistroPublicoPersonalSerializer(
-            enlace, data=request.data, partial=True
-        )
-        serializer.is_valid(raise_exception=True)
-        serializer.save()
-        return Response(serializer.data)
-
-    def destroy(self, request, pk=None):
-        try:
-            enlace = RegistroPublicoPersonal.objects.get(pk=pk)
-        except RegistroPublicoPersonal.DoesNotExist:
-            return Response(
-                {'detail': 'Enlace de registro de personal no encontrado.'},
-                status=status.HTTP_404_NOT_FOUND,
-            )
-        enlace.delete()
-        return Response(status=status.HTTP_204_NO_CONTENT)
+    pagination_class = None
+    tenant_lookup_field = 'institucion_id'
 
 @swagger_auto_schema(method='get', tags=['Registro Público de Personal'])
 @api_view(['GET'])
@@ -801,19 +774,11 @@ def registro_publico_personal_token(request, token=None):
             {'detail': 'El formulario de registro de personal se encuentra cerrado temporalmente.'},
             status=status.HTTP_404_NOT_FOUND,
         )
-    nombre_institucion = 'Plataforma Escolar'
-    municipio = None
-    parroquia = None
-    cdce_estadal = None
-    try:
-        config = ConfiguracionInstitucional.get_solo()
-        if config.nombre_institucion:
-            nombre_institucion = config.nombre_institucion
-        municipio = config.municipio
-        parroquia = config.parroquia
-        cdce_estadal = config.cdce_estadal
-    except Exception:
-        pass
+    institucion = getattr(enlace, 'institucion', None) or Institucion.objects.filter(pk=1).first()
+    nombre_institucion = getattr(institucion, 'nombre', None) or 'Plataforma Escolar'
+    municipio = getattr(institucion, 'municipio', None)
+    parroquia = getattr(institucion, 'parroquia', None)
+    cdce_estadal = getattr(institucion, 'cdce_estadal', None)
     categorias_validas = [
         'Profesor / Docente',
         'Obrero',
@@ -910,7 +875,11 @@ def registro_publico_personal_registrar(request):
         )
 
     try:
-        personal = PersonalService.crear_personal_con_usuario(datos, correo)
+        personal = PersonalService.crear_personal_con_usuario(
+            datos,
+            correo,
+            institucion_id=enlace.institucion_id or 1,
+        )
     except IntegrityError:
         if Profesores.objects.filter(cedula=cedula).exists():
             return Response(
@@ -965,61 +934,14 @@ def registro_publico_personal_registrar(request):
     }, status=status.HTTP_201_CREATED)
 
 
-class CalificacionPublicaEnlaceViewSet(ViewSet):
+class CalificacionPublicaEnlaceViewSet(TenantQuerysetMixin, viewsets.ModelViewSet):
     """CRUD administrativo para enlaces de calificación pública."""
 
+    queryset = CalificacionPublicaEnlace.objects.all()
+    serializer_class = CalificacionPublicaEnlaceSerializer
     permission_classes = [EsAdministrador]
-
-    def list(self, request):
-        enlaces = CalificacionPublicaEnlace.objects.all()
-        serializer = CalificacionPublicaEnlaceSerializer(enlaces, many=True)
-        return Response(serializer.data)
-
-    def create(self, request):
-        serializer = CalificacionPublicaEnlaceSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        enlace = serializer.save()
-        return Response(
-            CalificacionPublicaEnlaceSerializer(enlace).data,
-            status=status.HTTP_201_CREATED,
-        )
-
-    def retrieve(self, request, pk=None):
-        try:
-            enlace = CalificacionPublicaEnlace.objects.get(pk=pk)
-        except CalificacionPublicaEnlace.DoesNotExist:
-            return Response(
-                {'detail': 'Enlace de calificación pública no encontrado.'},
-                status=status.HTTP_404_NOT_FOUND,
-            )
-        serializer = CalificacionPublicaEnlaceSerializer(enlace)
-        return Response(serializer.data)
-
-    def partial_update(self, request, pk=None):
-        try:
-            enlace = CalificacionPublicaEnlace.objects.get(pk=pk)
-        except CalificacionPublicaEnlace.DoesNotExist:
-            return Response(
-                {'detail': 'Enlace de calificación pública no encontrado.'},
-                status=status.HTTP_404_NOT_FOUND,
-            )
-        serializer = CalificacionPublicaEnlaceSerializer(
-            enlace, data=request.data, partial=True
-        )
-        serializer.is_valid(raise_exception=True)
-        serializer.save()
-        return Response(serializer.data)
-
-    def destroy(self, request, pk=None):
-        try:
-            enlace = CalificacionPublicaEnlace.objects.get(pk=pk)
-        except CalificacionPublicaEnlace.DoesNotExist:
-            return Response(
-                {'detail': 'Enlace de calificación pública no encontrado.'},
-                status=status.HTTP_404_NOT_FOUND,
-            )
-        enlace.delete()
-        return Response(status=status.HTTP_204_NO_CONTENT)
+    pagination_class = None
+    tenant_lookup_field = 'institucion_id'
 
 
 def _grupo_es_inicial_o_preescolar(grupo):
@@ -1133,24 +1055,17 @@ def calificacion_publica_token(request, token=None):
     if error is not None:
         return error
     periodos_abiertos_ids = [periodo.id for periodo in periodos_abiertos]
-    nombre_institucion = 'Plataforma Escolar'
-    municipio = None
-    parroquia = None
-    cdce_estadal = None
-    try:
-        config = ConfiguracionInstitucional.get_solo()
-        if config.nombre_institucion:
-            nombre_institucion = config.nombre_institucion
-        municipio = config.municipio
-        parroquia = config.parroquia
-        cdce_estadal = config.cdce_estadal
-    except Exception:
-        pass
+    inst_id = enlace.institucion_id or 1
+    institucion = getattr(enlace, 'institucion', None) or Institucion.objects.filter(pk=1).first()
+    nombre_institucion = getattr(institucion, 'nombre', None) or 'Plataforma Escolar'
+    municipio = getattr(institucion, 'municipio', None)
+    parroquia = getattr(institucion, 'parroquia', None)
+    cdce_estadal = getattr(institucion, 'cdce_estadal', None)
     periodo_escolar = None
     try:
         periodo_activo = (
             PeriodosAcademicos.objects
-            .filter(activo=True)
+            .filter(activo=True, institucion_id=inst_id)
             .order_by('-fecha_inicio')
             .first()
         )
@@ -1169,7 +1084,7 @@ def calificacion_publica_token(request, token=None):
         grupos = (
             GruposAcademicos.objects
             .select_related('grado__id_nivel', 'seccion', 'nivel', 'turno', 'periodo')
-            .filter(periodo__activo=True)
+            .filter(periodo__activo=True, periodo__institucion_id=inst_id)
             .distinct()
             .order_by('grado__nombre_grado', 'seccion__nombre_seccion')
         )
@@ -1274,11 +1189,12 @@ def calificacion_publica_estudiantes(request):
             {'detail': 'El formulario de calificación pública se encuentra cerrado temporalmente.'},
             status=status.HTTP_404_NOT_FOUND,
         )
+    inst_id = enlace.institucion_id or 1
     periodo_escolar = None
     try:
         periodo_activo = (
             PeriodosAcademicos.objects
-            .filter(activo=True)
+            .filter(activo=True, institucion_id=inst_id)
             .order_by('-fecha_inicio')
             .first()
         )
@@ -1298,6 +1214,7 @@ def calificacion_publica_estudiantes(request):
             grado_id=grado_id,
             seccion_id=seccion_id,
             periodo__activo=True,
+            periodo__institucion_id=inst_id,
         )
         .first()
     )
@@ -1469,7 +1386,12 @@ def calificacion_publica_crear_criterio(request):
     grupo = (
         GruposAcademicos.objects
         .select_related('grado__id_nivel', 'seccion', 'nivel', 'periodo')
-        .filter(grado_id=grado_id, seccion_id=seccion_id, periodo__activo=True)
+        .filter(
+            grado_id=grado_id,
+            seccion_id=seccion_id,
+            periodo__activo=True,
+            periodo__institucion_id=enlace.institucion_id or 1,
+        )
         .first()
     )
     if grupo is None:
@@ -1538,6 +1460,7 @@ def calificacion_publica_guardar(request):
             grado_id=grado_id,
             seccion_id=seccion_id,
             periodo__activo=True,
+            periodo__institucion_id=enlace.institucion_id or 1,
         )
         .first()
     )

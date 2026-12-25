@@ -624,15 +624,17 @@ class AlumnoInscripcionSerializer(serializers.Serializer):
             self.fields['estado_inscripcion'].read_only = True
 
     def validate(self, attrs):
-        if self.context.get('periodo_inscripcion_externa') and not (
-            GruposAcademicos.objects.filter(
+        periodo_externo = self.context.get('periodo_inscripcion_externa')
+        if periodo_externo:
+            institucion_id = getattr(periodo_externo, 'institucion_id', None) or 1
+            if not GruposAcademicos.objects.filter(
                 pk=attrs['id_grupo'],
                 periodo__activo=True,
-            ).exists()
-        ):
-            raise serializers.ValidationError({
-                'id_grupo': 'Debe seleccionar un grupo de un período académico activo.',
-            })
+                periodo__institucion_id=institucion_id,
+            ).exists():
+                raise serializers.ValidationError({
+                    'id_grupo': 'Debe seleccionar un grupo de un período académico activo de esta institución.',
+                })
         return attrs
 
     def create(self, validated_data):
@@ -642,7 +644,8 @@ class AlumnoInscripcionSerializer(serializers.Serializer):
         parentesco = validated_data.pop('parentesco', 'Padre') or 'Padre'
         direccion_data = validated_data.pop('direccion', None)
         id_grupo = validated_data.pop('id_grupo')
-        inscripcion_externa = bool(self.context.get('periodo_inscripcion_externa'))
+        periodo_externo = self.context.get('periodo_inscripcion_externa')
+        inscripcion_externa = bool(periodo_externo)
         if inscripcion_externa:
             fecha_inscripcion = timezone.now()
             estado_inscripcion = 'Activa'
@@ -666,7 +669,12 @@ class AlumnoInscripcionSerializer(serializers.Serializer):
             with transaction.atomic():
                 grupo_query = GruposAcademicos.objects.filter(pk=id_grupo)
                 if inscripcion_externa:
-                    grupo_query = grupo_query.filter(periodo__activo=True)
+                    institucion_id = getattr(periodo_externo, 'institucion_id', None) or 1
+                    grupo_query = grupo_query.filter(
+                        periodo__activo=True,
+                        periodo__institucion_id=institucion_id,
+                    )
+                    validated_data['institucion_id'] = institucion_id
                 grupo = grupo_query.first()
                 if grupo is None:
                     raise serializers.ValidationError({

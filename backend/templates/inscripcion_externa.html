@@ -81,6 +81,9 @@
         <circle cx="60" cy="91" r="10" fill="#10B981" stroke="#BAE6FD" stroke-width="2"/>
       </svg>
       <h1>Formulario de Inscripción</h1>
+      {% if nombre_institucion %}
+      <p style="font-weight:700;color:#0284C7;font-size:14px;margin-top:4px;">{{ nombre_institucion }}</p>
+      {% endif %}
       <p>Complete los datos para inscribir a su representado. Los campos con <span style="color:#dc2626">*</span> son obligatorios.</p>
       <span class="periodo-badge">{{ periodo.nombre }}</span>
     </header>

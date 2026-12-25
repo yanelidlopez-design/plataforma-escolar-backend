@@ -621,7 +621,7 @@ class ConfiguracionAsistenciaPublica(models.Model):
     id_config = models.AutoField(primary_key=True, db_column='id_config')
     activo = models.BooleanField(default=False, db_column='activo')
     token_acceso = models.CharField(max_length=255, unique=True, db_column='token_acceso', blank=True)
-    fecha_dia = models.DateField(unique=True, db_column='fecha_dia')
+    fecha_dia = models.DateField(db_column='fecha_dia')
     fecha_vigencia_inicio = models.DateTimeField(db_column='fecha_vigencia_inicio', blank=True)
     fecha_vigencia_fin = models.DateTimeField(db_column='fecha_vigencia_fin', blank=True)
     fecha_creacion = models.DateTimeField(auto_now_add=True, db_column='fecha_creacion')
@@ -640,6 +640,7 @@ class ConfiguracionAsistenciaPublica(models.Model):
         verbose_name = 'Configuración Asistencia Pública'
         verbose_name_plural = 'Configuración Asistencia Pública'
         ordering = ['-fecha_dia']
+        unique_together = (('institucion', 'fecha_dia'),)
 
     def clean(self):
         """Validaciones de negocio.

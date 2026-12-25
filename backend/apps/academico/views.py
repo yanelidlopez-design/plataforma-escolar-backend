@@ -1460,11 +1460,16 @@ class InscripcionDocenteExternaAPIView(APIView):
         if error is not None:
             return error
 
-        # Grupos disponibles para el selector, con etiqueta legible.
+        from apps.core.models import Institucion
+        institucion_id = periodo.institucion_id or 1
+        institucion = periodo.institucion or Institucion.objects.filter(pk=1).first()
+        nombre_institucion = getattr(institucion, 'nombre', None) or 'Plataforma Escolar'
+
+        # Grupos disponibles para el selector, con etiqueta legible (aislados por institución).
         grupos = (
             GruposAcademicos.objects
             .select_related('grado', 'seccion', 'turno', 'nivel')
-            .filter(periodo__activo=True)
+            .filter(periodo__activo=True, periodo__institucion_id=institucion_id)
             .order_by('nivel__nombre_nivel', 'grado__orden', 'seccion__nombre_seccion')
         )
         grupos_data = [
@@ -1487,7 +1492,7 @@ class InscripcionDocenteExternaAPIView(APIView):
                 'id': p.id_profesor,
                 'nombre': f"{p.primer_nombre} {p.primer_apellido}".strip(),
             }
-            for p in Profesores.objects.order_by('primer_nombre', 'primer_apellido')
+            for p in Profesores.objects.filter(institucion_id=institucion_id).order_by('primer_nombre', 'primer_apellido')
         ]
 
         return render(
@@ -1495,6 +1500,7 @@ class InscripcionDocenteExternaAPIView(APIView):
             'inscripcion_externa.html',
             {
                 'periodo': periodo,
+                'nombre_institucion': nombre_institucion,
                 'grupos': grupos_data,
                 'profesores': profesores_data,
                 'token': request.query_params.get('token'),
@@ -1547,7 +1553,11 @@ class AlternarUrlInscripcionAPIView(APIView):
 
     def patch(self, request, pk, *args, **kwargs):
         try:
-            periodo = PeriodoInscripcion.objects.get(pk=pk)
+            qs = PeriodoInscripcion.objects.all()
+            if not getattr(request.user, 'es_superadmin', False):
+                inst_id = getattr(request.user, 'institucion_id', None) or 1
+                qs = qs.filter(institucion_id=inst_id)
+            periodo = qs.get(pk=pk)
         except PeriodoInscripcion.DoesNotExist:
             return Response(
                 {'success': False, 'error': 'Periodo de inscripción no encontrado.'},
@@ -1583,7 +1593,7 @@ class AlternarUrlInscripcionAPIView(APIView):
 
 # ENDPOINTS DE PERIODOS DE INSCRIPCION (ADMIN): LISTADO, CREACIÓN Y EDICIÓN
 
-class PeriodoInscripcionListCreateAPIView(ListCreateAPIView):
+class PeriodoInscripcionListCreateAPIView(TenantQuerysetMixin, ListCreateAPIView):
     """
     Listado y creación de periodos de inscripción para el panel administrativo.
 
@@ -1598,6 +1608,7 @@ class PeriodoInscripcionListCreateAPIView(ListCreateAPIView):
     serializer_class = PeriodoInscripcionSerializer
     queryset = PeriodoInscripcion.objects.all()
     pagination_class = None
+    tenant_lookup_field = 'institucion_id'
 
     @swagger_auto_schema(
         tags=['Periodos de Inscripción'],
@@ -1668,7 +1679,7 @@ class PeriodoInscripcionPublicoAPIView(APIView):
         }, status=status.HTTP_200_OK)
 
 
-class PeriodoInscripcionDetailAPIView(RetrieveUpdateDestroyAPIView):
+class PeriodoInscripcionDetailAPIView(TenantQuerysetMixin, RetrieveUpdateDestroyAPIView):
     """
     Detalle, edición y eliminación de un periodo de inscripción para el panel administrativo.
 
@@ -1682,6 +1693,7 @@ class PeriodoInscripcionDetailAPIView(RetrieveUpdateDestroyAPIView):
     permission_classes = [EsAdministrador]
     serializer_class = PeriodoInscripcionSerializer
     queryset = PeriodoInscripcion.objects.all()
+    tenant_lookup_field = 'institucion_id'
 
     @swagger_auto_schema(
         tags=['Periodos de Inscripción'],
@@ -2524,12 +2536,13 @@ class RegistrarAsistenciaPublicaAPIView(APIView):
 def _grupos_autorizados_por_enlace(config):
     return GruposAcademicos.objects.filter(
         periodo__activo=True,
+        periodo__institucion_id=config.institucion_id or 1,
         periodo__fecha_inicio__lte=config.fecha_dia,
         periodo__fecha_fin__gte=config.fecha_dia,
     )
 
 
-class ConfiguracionAsistenciaPublicaViewSet(viewsets.ModelViewSet):
+class ConfiguracionAsistenciaPublicaViewSet(TenantQuerysetMixin, viewsets.ModelViewSet):
     """
     ViewSet para gestionar la configuración de asistencia pública desde el panel
     administrativo (sección Config. Enlaces).
@@ -2544,6 +2557,7 @@ class ConfiguracionAsistenciaPublicaViewSet(viewsets.ModelViewSet):
     queryset = ConfiguracionAsistenciaPublica.objects.all()
     serializer_class = ConfiguracionAsistenciaPublicaSerializer
     permission_classes = [EsAdministrador]
+    tenant_lookup_field = 'institucion_id'
 
     def perform_update(self, serializer):
         # Si se desactiva, se mantiene el token pero se marca inactivo.
@@ -2557,11 +2571,15 @@ class ConfiguracionAsistenciaPublicaViewSet(viewsets.ModelViewSet):
         Si no existe ninguna configuración para hoy, la crea con activo=True.
         """
         today = timezone.localdate()
-        config = ConfiguracionAsistenciaPublica.objects.filter(fecha_dia=today).first()
+        inst_id = getattr(request.user, 'institucion_id', None) or 1
+        qs = ConfiguracionAsistenciaPublica.objects.filter(institucion_id=inst_id)
+        config = qs.filter(fecha_dia=today).first() or qs.first()
         if not config:
-            config = ConfiguracionAsistenciaPublica.objects.first()
-        if not config:
-            config = ConfiguracionAsistenciaPublica.objects.create(fecha_dia=today, activo=True)
+            config = ConfiguracionAsistenciaPublica.objects.create(
+                fecha_dia=today,
+                activo=True,
+                institucion_id=inst_id,
+            )
         else:
             config.activo = not config.activo
             config.save()
@@ -2576,11 +2594,15 @@ class ConfiguracionAsistenciaPublicaViewSet(viewsets.ModelViewSet):
         Si no existe, la crea con un nuevo token.
         """
         today = timezone.localdate()
-        config = ConfiguracionAsistenciaPublica.objects.filter(fecha_dia=today).first()
+        inst_id = getattr(request.user, 'institucion_id', None) or 1
+        qs = ConfiguracionAsistenciaPublica.objects.filter(institucion_id=inst_id)
+        config = qs.filter(fecha_dia=today).first() or qs.first()
         if not config:
-            config = ConfiguracionAsistenciaPublica.objects.first()
-        if not config:
-            config = ConfiguracionAsistenciaPublica.objects.create(fecha_dia=today, activo=False)
+            config = ConfiguracionAsistenciaPublica.objects.create(
+                fecha_dia=today,
+                activo=False,
+                institucion_id=inst_id,
+            )
         config.token_acceso = secrets.token_urlsafe(32)
         config.save()
 
