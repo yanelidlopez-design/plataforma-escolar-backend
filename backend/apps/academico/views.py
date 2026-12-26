@@ -27,6 +27,8 @@ from .models import (
     ConstanciaProsecucionFinal,
     ConfiguracionAsistenciaPublica,
     ConfiguracionInstitucional,
+    Materia,
+    CalificacionNumerica,
 )
 from .serializers import (
     AlumnosSerializer, GruposAcademicosSerializer,
@@ -41,6 +43,9 @@ from .serializers import (
     AlumnoPublicoSerializer,
     RegistroAsistenciaInputSerializer,
     ConfiguracionAsistenciaPublicaSerializer,
+    MateriaSerializer,
+    CalificacionNumericaSerializer,
+    CalificacionNumericaLoteSerializer,
 )
 from .permissions import EsProfesorOAdmin, EsAdministrador
 from .decorators import validate_webhook_signature
@@ -3106,3 +3111,153 @@ class ExportarBoletasDescriptivasLoteAPIView(APIView):
         )
         response['Content-Disposition'] = f'attachment; filename="{filename}"'
         return response
+
+
+@swagger_auto_schema(tags=['Materias'])
+class MateriaViewSet(TenantQuerysetMixin, viewsets.ModelViewSet):
+    """CRUD Multi-Tenant de asignaturas de Media General."""
+
+    queryset = Materia.objects.all()
+    serializer_class = MateriaSerializer
+    permission_classes = [EsProfesorOAdmin]
+    pagination_class = None
+    tenant_lookup_field = 'institucion_id'
+
+
+@swagger_auto_schema(tags=['Calificaciones Numéricas'])
+class CalificacionNumericaViewSet(TenantQuerysetMixin, viewsets.ModelViewSet):
+    """Gestión Multi-Tenant de calificaciones numéricas (1–20) y boleta consolidada."""
+
+    queryset = CalificacionNumerica.objects.select_related('materia', 'alumno', 'grupo').all()
+    serializer_class = CalificacionNumericaSerializer
+    permission_classes = [EsProfesorOAdmin]
+    filterset_fields = ['alumno', 'grupo', 'materia', 'lapso']
+    tenant_lookup_field = 'institucion_id'
+
+    @action(detail=False, methods=['post'], url_path='guardar-lote')
+    def guardar_lote(self, request):
+        serializer = CalificacionNumericaLoteSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        datos = serializer.validated_data
+
+        inst_id = getattr(request.user, 'institucion_id', None) or 1
+        grupo = GruposAcademicos.objects.filter(
+            pk=datos['grupo_id'],
+            periodo__institucion_id=inst_id,
+        ).first()
+        if grupo is None:
+            return Response(
+                {'detail': 'Grupo no encontrado en la institución.'},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        materia = Materia.objects.filter(
+            pk=datos['materia_id'],
+            institucion_id=inst_id,
+            activa=True,
+        ).first()
+        if materia is None:
+            return Response(
+                {'detail': 'Materia no encontrada o inactiva en la institución.'},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        notas_items = datos['notas']
+        alumnos_ids = {item['alumno_id'] for item in notas_items}
+        alumnos_validos = set(
+            Inscripciones.objects.filter(
+                grupo=grupo,
+                alumno_id__in=alumnos_ids,
+                estado_inscripcion='Activa',
+            ).values_list('alumno_id', flat=True)
+        )
+        faltantes = alumnos_ids - alumnos_validos
+        if faltantes:
+            return Response(
+                {
+                    'detail': 'Algunos alumnos no tienen inscripción activa en este grupo.',
+                    'alumnos_invalidos': sorted(faltantes),
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        creados = 0
+        actualizados = 0
+        with transaction.atomic():
+            existentes = {
+                c.alumno_id: c
+                for c in CalificacionNumerica.objects.filter(
+                    institucion_id=inst_id,
+                    grupo=grupo,
+                    materia=materia,
+                    lapso=datos['lapso'],
+                    alumno_id__in=alumnos_ids,
+                )
+            }
+            por_crear = []
+            por_actualizar = []
+            for item in notas_items:
+                aid = item['alumno_id']
+                obs = (item.get('observaciones') or '').strip() or None
+                existente = existentes.get(aid)
+                if existente is None:
+                    por_crear.append(
+                        CalificacionNumerica(
+                            institucion_id=inst_id,
+                            alumno_id=aid,
+                            grupo=grupo,
+                            materia=materia,
+                            lapso=datos['lapso'],
+                            nota=item['nota'],
+                            observaciones=obs,
+                        )
+                    )
+                else:
+                    existente.nota = item['nota']
+                    existente.observaciones = obs
+                    por_actualizar.append(existente)
+
+            if por_crear:
+                CalificacionNumerica.objects.bulk_create(por_crear)
+                creados = len(por_crear)
+            if por_actualizar:
+                CalificacionNumerica.objects.bulk_update(por_actualizar, ['nota', 'observaciones'])
+                actualizados = len(por_actualizar)
+
+        return Response(
+            {'creados': creados, 'actualizados': actualizados},
+            status=status.HTTP_200_OK,
+        )
+
+    @action(detail=False, methods=['get'], url_path='boleta-consolidada')
+    def boleta_consolidada(self, request):
+        from apps.academico.services.boleta_numerica import construir_boleta_consolidada
+
+        alumno_id = request.query_params.get('alumno_id')
+        grupo_id = request.query_params.get('grupo_id')
+        if not alumno_id or not grupo_id:
+            return Response(
+                {'detail': 'Debe indicar alumno_id y grupo_id.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            alumno_id = int(alumno_id)
+            grupo_id = int(grupo_id)
+        except (TypeError, ValueError):
+            return Response(
+                {'detail': 'alumno_id y grupo_id deben ser enteros.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        inst_id = getattr(request.user, 'institucion_id', None) or 1
+        boleta = construir_boleta_consolidada(
+            alumno_id=alumno_id,
+            grupo_id=grupo_id,
+            institucion_id=inst_id,
+        )
+        if boleta is None:
+            return Response(
+                {'detail': 'No se encontró el alumno o grupo en esta institución.'},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        return Response(boleta, status=status.HTTP_200_OK)

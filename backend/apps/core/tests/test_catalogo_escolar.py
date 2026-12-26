@@ -90,12 +90,18 @@ class TestAsegurarCatalogosBase:
         assert GradosAcademicos.objects.filter(institucion_id=1).count() == 14
 
     def test_aislado_por_institucion(self, tablas_legacy):
-        """Cada institución obtiene sus propios grados sin duplicar los de la otra."""
+        """Cada institución obtiene sus propios grados y materias sin duplicar los de la otra."""
+        from apps.academico.models import Materia
+        from apps.core.models import Institucion
+
+        Institucion.objects.get_or_create(pk=2, defaults={'nombre': 'Institución 2'})
         asegurar_catalogos_base(institucion_id=1)
         asegurar_catalogos_base(institucion_id=2)
 
         assert GradosAcademicos.objects.filter(institucion_id=1).count() == 14
         assert GradosAcademicos.objects.filter(institucion_id=2).count() == 14
+        assert Materia.objects.filter(institucion_id=1).count() == 12
+        assert Materia.objects.filter(institucion_id=2).count() == 12
         assert NivelesEducativos.objects.count() == 3
         assert Secciones.objects.count() == 8
 

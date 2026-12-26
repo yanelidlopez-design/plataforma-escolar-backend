@@ -10,6 +10,7 @@ estructuras de datos; para extender el catálogo (p. ej. 3er Diversificado o
 sección 'I') basta con editar estas listas, sin tocar la lógica de creación.
 """
 
+from apps.academico.models import Materia
 from apps.core.models import GradosAcademicos, NivelesEducativos, Secciones
 
 NIVELES_BASE = ['Preescolar', 'Primaria', 'Media General']
@@ -39,6 +40,21 @@ GRADOS_POR_NIVEL = {
         ('2do Diversificado (5to Año)', 14),
     ],
 }
+
+MATERIAS_MEDIA_GENERAL = [
+    ('Castellano', 1),
+    ('Inglés y otras Lenguas Extranjeras', 2),
+    ('Matemática', 3),
+    ('Educación Física', 4),
+    ('Arte y Patrimonio', 5),
+    ('Ciencias Naturales', 6),
+    ('Física', 7),
+    ('Química', 8),
+    ('Biología', 9),
+    ('Geografía, Historia y Ciudadanía', 10),
+    ('Formación para la Soberanía Nacional', 11),
+    ('Orientación y Convivencia', 12),
+]
 
 
 def asegurar_catalogos_base(institucion_id=1):
@@ -73,8 +89,20 @@ def asegurar_catalogos_base(institucion_id=1):
             )
             grados_creados.append(grado)
 
+    # Materias base de Media General (grado=None, globales para secundaria del plantel)
+    materias_creadas = []
+    for nombre_materia, orden in MATERIAS_MEDIA_GENERAL:
+        materia, _ = Materia.objects.get_or_create(
+            institucion_id=institucion_id,
+            grado=None,
+            nombre=nombre_materia,
+            defaults={'orden': orden, 'activa': True},
+        )
+        materias_creadas.append(materia)
+
     return {
         'niveles': list(niveles_creados.values()),
         'secciones': secciones_creadas,
         'grados': grados_creados,
+        'materias': materias_creadas,
     }

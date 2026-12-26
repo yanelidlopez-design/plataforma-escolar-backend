@@ -16,6 +16,8 @@ from .models import (
     ConstanciaProsecucionFinal,
     ConfiguracionAsistenciaPublica,
     ConfiguracionInstitucional,
+    Materia,
+    CalificacionNumerica,
 )
 from apps.core.serializers import DireccionesSerializer, PeriodosAcademicosSerializer, GradosAcademicosSerializer, SeccionesSerializer, TurnosSerializer
 from apps.core.models import Direcciones
@@ -1178,3 +1180,51 @@ class RegistroAsistenciaInputSerializer(serializers.Serializer):
     id_alumno = serializers.IntegerField()
     estado = serializers.ChoiceField(choices=['P', 'A', 'J'])
     fecha = serializers.DateField()
+
+
+class MateriaSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Materia
+        fields = [
+            'id_materia',
+            'institucion',
+            'grado',
+            'nombre',
+            'codigo',
+            'orden',
+            'activa',
+        ]
+        read_only_fields = ('id_materia', 'institucion')
+
+
+class CalificacionNumericaSerializer(serializers.ModelSerializer):
+    materia_nombre = serializers.CharField(source='materia.nombre', read_only=True)
+
+    class Meta:
+        model = CalificacionNumerica
+        fields = [
+            'id_calificacion',
+            'institucion',
+            'alumno',
+            'grupo',
+            'materia',
+            'materia_nombre',
+            'lapso',
+            'nota',
+            'observaciones',
+            'fecha_registro',
+        ]
+        read_only_fields = ('id_calificacion', 'institucion', 'fecha_registro')
+
+
+class CalificacionNumericaItemInputSerializer(serializers.Serializer):
+    alumno_id = serializers.IntegerField()
+    nota = serializers.DecimalField(max_digits=4, decimal_places=2, min_value=1, max_value=20)
+    observaciones = serializers.CharField(max_length=255, required=False, allow_blank=True, allow_null=True)
+
+
+class CalificacionNumericaLoteSerializer(serializers.Serializer):
+    grupo_id = serializers.IntegerField()
+    materia_id = serializers.IntegerField()
+    lapso = serializers.IntegerField(min_value=1, max_value=3)
+    notas = CalificacionNumericaItemInputSerializer(many=True, allow_empty=False)

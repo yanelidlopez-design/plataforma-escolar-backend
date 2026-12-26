@@ -2,7 +2,7 @@ import hashlib
 import secrets
 
 from django.core.exceptions import ValidationError
-from django.core.validators import RegexValidator
+from django.core.validators import MaxValueValidator, MinValueValidator, RegexValidator
 
 from django.db import models
 from django.utils import timezone
@@ -783,4 +783,89 @@ class ConfiguracionInstitucional(models.Model):
 
     def __str__(self):
         return f'Configuración Institucional - {self.nombre_institucion}'
+
+
+class Materia(models.Model):
+    """Asignatura del plan de estudios (Media General: 7mo a 2do Diversificado)."""
+
+    id_materia = models.AutoField(primary_key=True)
+    institucion = models.ForeignKey(
+        'core.Institucion',
+        on_delete=models.CASCADE,
+        db_column='id_institucion',
+        default=1,
+    )
+    grado = models.ForeignKey(
+        'core.GradosAcademicos',
+        on_delete=models.SET_NULL,
+        db_column='id_grado',
+        null=True,
+        blank=True,
+        db_constraint=False,
+    )
+    nombre = models.CharField(max_length=120)
+    codigo = models.CharField(max_length=20, blank=True, null=True)
+    orden = models.PositiveSmallIntegerField(default=1)
+    activa = models.BooleanField(default=True)
+
+    class Meta:
+        managed = True
+        db_table = 'materias'
+        unique_together = (('institucion', 'grado', 'nombre'),)
+        ordering = ['orden', 'nombre']
+
+    def __str__(self):
+        return self.nombre
+
+
+class CalificacionNumerica(models.Model):
+    """Calificación numérica (1–20) por alumno, grupo, materia y lapso."""
+
+    LAPSO_CHOICES = [
+        (1, '1er Lapso'),
+        (2, '2do Lapso'),
+        (3, '3er Lapso'),
+    ]
+
+    id_calificacion = models.AutoField(primary_key=True)
+    institucion = models.ForeignKey(
+        'core.Institucion',
+        on_delete=models.CASCADE,
+        db_column='id_institucion',
+        default=1,
+    )
+    alumno = models.ForeignKey(
+        Alumnos,
+        on_delete=models.CASCADE,
+        db_column='id_alumno',
+        db_constraint=False,
+    )
+    grupo = models.ForeignKey(
+        GruposAcademicos,
+        on_delete=models.CASCADE,
+        db_column='id_grupo',
+        db_constraint=False,
+    )
+    materia = models.ForeignKey(
+        Materia,
+        on_delete=models.CASCADE,
+        db_column='id_materia',
+    )
+    lapso = models.PositiveSmallIntegerField(choices=LAPSO_CHOICES)
+    nota = models.DecimalField(
+        max_digits=4,
+        decimal_places=2,
+        validators=[MinValueValidator(1), MaxValueValidator(20)],
+    )
+    observaciones = models.CharField(max_length=255, blank=True, null=True)
+    fecha_registro = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        managed = True
+        db_table = 'calificaciones_numericas'
+        unique_together = (('alumno', 'grupo', 'materia', 'lapso'),)
+        ordering = ['materia__orden', 'lapso']
+
+    def __str__(self):
+        return f'{self.alumno_id} - {self.materia_id} (L{self.lapso}): {self.nota}'
 

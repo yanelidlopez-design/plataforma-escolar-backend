@@ -26,6 +26,8 @@ from .views import (
     AsistenciaPublicaAlumnosAPIView,
     RegistrarAsistenciaPublicaAPIView,
     ConfiguracionAsistenciaPublicaViewSet,
+    MateriaViewSet,
+    CalificacionNumericaViewSet,
 )
 
 router = DefaultRouter()
@@ -35,6 +37,8 @@ router.register(r'inscripciones', InscripcionesViewSet)
 router.register(r'calificaciones', CalificacionesViewSet)
 router.register(r'asistencias', AsistenciasViewSet)
 router.register(r'periodos-calificacion', ConfiguracionPeriodoCalificacionViewSet)
+router.register(r'materias', MateriaViewSet)
+router.register(r'calificaciones-numericas', CalificacionNumericaViewSet)
 
 urlpatterns = [
     path('dashboard/estadisticas/', EstadisticasDashboardAPIView.as_view(), name='dashboard_estadisticas'),
