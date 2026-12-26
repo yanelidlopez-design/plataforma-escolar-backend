@@ -72,7 +72,7 @@ def tablas_numericas(transactional_db, tablas_legacy):
         with connection.cursor() as cursor:
             cursor.execute('PRAGMA foreign_keys = OFF')
             if Inscripciones._meta.db_table in connection.introspection.table_names():
-                cursor.execute(f'DELETE FROM "{Inscripciones._meta.db_table}"')
+                cursor.execute(f'DELETE FROM "{Inscripciones._meta.db_table}"')  # nosec B608
             cursor.execute('PRAGMA foreign_keys = ON')
 
     limpiar()

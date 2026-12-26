@@ -51,7 +51,7 @@ def tablas_concurrencia(transactional_db, tablas_legacy):
             cursor.execute('PRAGMA foreign_keys = OFF')
             for modelo in reversed(modelos_extra):
                 if modelo._meta.db_table in connection.introspection.table_names():
-                    cursor.execute(f'DELETE FROM "{modelo._meta.db_table}"')
+                    cursor.execute(f'DELETE FROM "{modelo._meta.db_table}"')  # nosec B608
             cursor.execute('PRAGMA foreign_keys = ON')
 
     limpiar()
