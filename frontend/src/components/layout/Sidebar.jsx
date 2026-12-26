@@ -44,9 +44,11 @@ export default function Sidebar({
     { path: '/admin/dashboard/calificaciones', icon: FileText, label: 'Calificaciones' },
     { path: '/admin/dashboard/configuracion-enlace', icon: ShieldAlert, label: 'Config. Enlaces' },
     { path: '/admin/dashboard/reportes', icon: BarChart3, label: 'Reportes' },
-    { path: '/admin/dashboard/buzon', icon: List, label: 'Buzón y Soporte' },
     ...(user?.es_superadmin === true
-      ? [{ path: '/admin/dashboard/instituciones', icon: Building2, label: 'Instituciones SaaS' }]
+      ? [
+          { path: '/admin/dashboard/buzon', icon: List, label: 'Buzón y Soporte' },
+          { path: '/admin/dashboard/instituciones', icon: Building2, label: 'Instituciones SaaS' },
+        ]
       : []),
   ];
 

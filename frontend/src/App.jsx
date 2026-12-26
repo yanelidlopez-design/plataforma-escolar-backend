@@ -87,7 +87,10 @@ function App() {
         <Route path="calificaciones" element={<Calificaciones />} />
         <Route path="configuracion-enlace" element={<ConfiguracionEnlace />} />
         <Route path="reportes" element={<Reportes />} />
-        <Route path="buzon" element={<BuzonAdmin />} />
+        <Route
+          path="buzon"
+          element={<SuperAdminRoute><BuzonAdmin /></SuperAdminRoute>}
+        />
         <Route
           path="instituciones"
           element={<SuperAdminRoute><InstitucionesSaaS /></SuperAdminRoute>}

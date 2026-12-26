@@ -12,7 +12,11 @@ from .models import (
 )
 from apps.personal.models import RegistroPublicoPersonal, Profesores
 from apps.academico.models import ConfiguracionInstitucional, Alumnos
-from apps.core.services.catalogo_escolar import asegurar_catalogos_base
+from apps.core.services.catalogo_escolar import (
+    NIVELES_BASE,
+    SECCIONES_BASE,
+    asegurar_catalogos_base,
+)
 
 
 def _validate_password(value, user=None):
@@ -523,6 +527,17 @@ class CrearInstitucionConAdminSerializer(serializers.Serializer):
     telefono = serializers.CharField(max_length=30, required=False, allow_blank=True, allow_null=True)
     plan = serializers.CharField(max_length=50, required=False, default='ESTANDAR')
     activo = serializers.BooleanField(required=False, default=True)
+    niveles = serializers.ListField(
+        child=serializers.CharField(),
+        required=False,
+        default=list(NIVELES_BASE),
+    )
+    secciones = serializers.ListField(
+        child=serializers.CharField(),
+        required=False,
+        default=list(SECCIONES_BASE),
+    )
+    periodo_inicial = serializers.CharField(max_length=50, required=False, default='2026-2027')
 
     admin_nombre_usuario = serializers.CharField(max_length=150)
     admin_email = serializers.EmailField()
@@ -546,6 +561,9 @@ class CrearInstitucionConAdminSerializer(serializers.Serializer):
         admin_username = validated_data.pop('admin_nombre_usuario')
         admin_email = validated_data.pop('admin_email')
         admin_password = validated_data.pop('admin_password')
+        niveles = validated_data.pop('niveles')
+        secciones = validated_data.pop('secciones')
+        periodo_inicial = validated_data.pop('periodo_inicial')
 
         with transaction.atomic():
             institucion = Institucion.objects.create(**validated_data)
@@ -560,12 +578,12 @@ class CrearInstitucionConAdminSerializer(serializers.Serializer):
             usuario.set_password(admin_password)
             usuario.save()
 
-        # Etapa 1: cada nueva institución SaaS nace con sus catálogos base
-        # (3 niveles, 8 secciones A–H y 14 grados Preescolar a 2do Diversificado).
-        try:
-            asegurar_catalogos_base(institucion.id_institucion)
-        except Exception:  # nosec B110 - no fallar la creación de la escuela
-            pass
+        asegurar_catalogos_base(
+            institucion.id_institucion,
+            niveles=niveles,
+            secciones=secciones,
+            periodo_nombre=periodo_inicial,
+        )
 
         self._admin_creado = usuario
         return institucion

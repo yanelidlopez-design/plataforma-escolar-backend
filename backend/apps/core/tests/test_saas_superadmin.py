@@ -1,12 +1,13 @@
 """Pruebas unitarias para la API SaaS de SuperAdmin (Fase 3A)."""
 
 import pytest
+from django.test import override_settings
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APIClient
 
-from apps.academico.models import Alumnos
-from apps.core.models import Institucion, Usuarios
+from apps.academico.models import Alumnos, GruposAcademicos
+from apps.core.models import GradosAcademicos, Institucion, Usuarios
 from apps.personal.models import Profesores
 
 
@@ -35,6 +36,94 @@ def _login(client, nombre_usuario, password):
 @pytest.mark.django_db
 class TestSaasSuperAdminAPI:
     """Valida permisos, creación atómica y suspensión de instituciones SaaS."""
+
+    def test_creacion_escuela_media_general_genera_catalogo_seleccionado(self, tablas_legacy):
+        inst_root = Institucion.objects.create(nombre='Plataforma GAAE', activo=True, plan='ENTERPRISE')
+        _crear_usuario(
+            'dueno.catalogo',
+            'dueno.catalogo@gaae.test',
+            'ClaveSegura-2026!',
+            rol='SUPERADMIN',
+            institucion=inst_root,
+        )
+
+        client = APIClient()
+        login_res = _login(client, 'dueno.catalogo', 'ClaveSegura-2026!')
+        assert login_res.status_code == status.HTTP_200_OK
+        client.credentials(HTTP_AUTHORIZATION=f'Bearer {login_res.data["access"]}')
+
+        create_res = client.post(
+            '/api/core/saas/instituciones/',
+            {
+                'nombre': 'U.E. Solo Media',
+                'admin_nombre_usuario': 'admin.media',
+                'admin_email': 'admin.media@colegio.test',
+                'admin_password': 'ClaveSegura-2026!',
+                'niveles': ['Media General'],
+                'secciones': ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'],
+                'periodo_inicial': '2026-2027',
+            },
+            format='json',
+        )
+        assert create_res.status_code == status.HTTP_201_CREATED
+        nueva_inst_id = create_res.data['id_institucion']
+
+        grados = GradosAcademicos.objects.filter(institucion_id=nueva_inst_id)
+        assert grados.count() == 5
+        assert set(grados.values_list('nombre_grado', flat=True)) == {
+            '7mo Grado (1er Año)',
+            '8vo Grado (2do Año)',
+            '9no Grado (3er Año)',
+            '1ro Diversificado (4to Año)',
+            '2do Diversificado (5to Año)',
+        }
+        assert GruposAcademicos.objects.filter(institucion_id=nueva_inst_id).count() == 40
+        assert set(
+            GruposAcademicos.objects.filter(institucion_id=nueva_inst_id)
+            .values_list('seccion__nombre_seccion', flat=True)
+        ) == {'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'}
+
+    @override_settings(EMAIL_HOST_USER='', EMAIL_WEBHOOK_URL='')
+    def test_buzon_solo_superadmin_puede_listar(self, tablas_legacy):
+        inst = Institucion.objects.create(nombre='Colegio Buzón', activo=True, plan='ESTANDAR')
+        _crear_usuario(
+            'admin.buzon',
+            'admin.buzon@colegio.test',
+            'ClaveSegura-2026!',
+            rol='ADMINISTRADOR',
+            institucion=inst,
+        )
+        _crear_usuario(
+            'dueno.buzon',
+            'dueno.buzon@gaae.test',
+            'ClaveSegura-2026!',
+            rol='SUPERADMIN',
+            institucion=inst,
+        )
+
+        admin_client = APIClient()
+        admin_login = _login(admin_client, 'admin.buzon', 'ClaveSegura-2026!')
+        assert admin_login.status_code == status.HTTP_200_OK
+        admin_client.credentials(HTTP_AUTHORIZATION=f'Bearer {admin_login.data["access"]}')
+        assert admin_client.get('/api/core/buzon/').status_code == status.HTTP_403_FORBIDDEN
+
+        superadmin_client = APIClient()
+        superadmin_login = _login(superadmin_client, 'dueno.buzon', 'ClaveSegura-2026!')
+        assert superadmin_login.status_code == status.HTTP_200_OK
+        superadmin_client.credentials(HTTP_AUTHORIZATION=f'Bearer {superadmin_login.data["access"]}')
+        assert superadmin_client.get('/api/core/buzon/').status_code == status.HTTP_200_OK
+
+        public_client = APIClient(REMOTE_ADDR='192.0.2.60')
+        public_post = public_client.post(
+            '/api/core/buzon/',
+            {
+                'tipo': 'SUGERENCIA',
+                'asunto': 'Reporte público',
+                'descripcion': 'Debe seguir disponible para usuarios de cualquier escuela.',
+            },
+            format='json',
+        )
+        assert public_post.status_code == status.HTTP_201_CREATED
 
     def test_admin_normal_recibe_403_en_saas_instituciones(self, tablas_legacy):
         inst = Institucion.objects.create(nombre='Colegio Base', activo=True, plan='ESTANDAR')

@@ -693,7 +693,7 @@ class BuzonSoporteListCreateAPIView(TenantQuerysetMixin, ListCreateAPIView):
     def get_permissions(self):
         if self.request.method == 'POST':
             return [permissions.AllowAny()]
-        return [EsAdministrador()]
+        return [EsSuperAdmin()]
 
     def get_serializer_class(self):
         if self.request.method == 'POST':
@@ -724,7 +724,7 @@ class BuzonSoporteDetailAPIView(RetrieveUpdateDestroyAPIView):
     """
     queryset = BuzonSoporte.objects.all()
     serializer_class = BuzonSoporteSerializer
-    permission_classes = [EsAdministrador]
+    permission_classes = [EsSuperAdmin]
 
     def get_serializer_class(self):
         if self.request.method == 'PATCH':

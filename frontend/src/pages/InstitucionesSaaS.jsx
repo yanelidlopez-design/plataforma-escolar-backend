@@ -29,6 +29,9 @@ const INITIAL_CREATE_FORM = {
   admin_nombre_usuario: '',
   admin_email: '',
   admin_password: '',
+  niveles: ['Preescolar', 'Primaria', 'Media General'],
+  secciones: ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'],
+  periodo_inicial: '2026-2027',
 };
 
 const INITIAL_EDIT_FORM = {
@@ -56,6 +59,7 @@ export default function InstitucionesSaaS() {
 
   const [createOpen, setCreateOpen] = useState(false);
   const [createForm, setCreateForm] = useState(INITIAL_CREATE_FORM);
+  const [seccionesExtras, setSeccionesExtras] = useState('');
 
   const [editingInst, setEditingInst] = useState(null);
   const [editForm, setEditForm] = useState(INITIAL_EDIT_FORM);
@@ -137,10 +141,18 @@ export default function InstitucionesSaaS() {
 
     setSubmitting(true);
     try {
-      await crearInstitucionConAdmin(createForm);
+      const seccionesExtraParseadas = seccionesExtras
+        .split(',')
+        .map((seccion) => seccion.trim().toUpper())
+        .filter(Boolean);
+      await crearInstitucionConAdmin({
+        ...createForm,
+        secciones: [...new Set([...createForm.secciones, ...seccionesExtraParseadas])],
+      });
       toast.success('Escuela y administrador inicial registrados correctamente.');
       setCreateOpen(false);
       setCreateForm(INITIAL_CREATE_FORM);
+      setSeccionesExtras('');
       await cargarInstituciones();
     } catch (error) {
       const detail = error.response?.data;
@@ -564,6 +576,96 @@ export default function InstitucionesSaaS() {
                       className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#10B981]"
                     />
                   </div>
+                </div>
+              </div>
+
+              {/* Sección 3: Estructura Académica Inicial */}
+              <div className="space-y-4">
+                <h3 className="text-sm font-semibold uppercase tracking-wider text-violet-600 border-b border-slate-100 pb-2">
+                  3. Estructura Académica Inicial
+                </h3>
+                <div>
+                  <p className="mb-2 text-sm font-medium text-[#0F172A]">Niveles incluidos</p>
+                  <div className="grid gap-2 sm:grid-cols-3">
+                    {[
+                      ['Preescolar', 'Inicial 1–3'],
+                      ['Primaria', '1ro–6to Grado'],
+                      ['Media General', '7mo a 2do Diversificado'],
+                    ].map(([nivel, descripcion]) => (
+                      <label key={nivel} className="flex items-start gap-2 p-3 border border-slate-200 rounded-lg cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={createForm.niveles.includes(nivel)}
+                          onChange={(e) =>
+                            setCreateForm((prev) => ({
+                              ...prev,
+                              niveles: e.target.checked
+                                ? [...prev.niveles, nivel]
+                                : prev.niveles.filter((item) => item !== nivel),
+                            }))
+                          }
+                          className="mt-0.5"
+                        />
+                        <span>
+                          <span className="block text-sm font-medium text-[#0F172A]">{nivel}</span>
+                          <span className="block text-xs text-slate-500">{descripcion}</span>
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <p className="mb-2 text-sm font-medium text-[#0F172A]">Secciones</p>
+                  <div className="flex flex-wrap gap-2">
+                    {['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'].map((seccion) => {
+                      const seleccionada = createForm.secciones.includes(seccion);
+                      return (
+                        <button
+                          key={seccion}
+                          type="button"
+                          onClick={() =>
+                            setCreateForm((prev) => ({
+                              ...prev,
+                              secciones: seleccionada
+                                ? prev.secciones.filter((item) => item !== seccion)
+                                : [...prev.secciones, seccion],
+                            }))
+                          }
+                          className={`w-10 h-10 text-sm font-semibold rounded-lg border ${
+                            seleccionada
+                              ? 'text-white bg-violet-600 border-violet-600'
+                              : 'text-slate-600 bg-white border-slate-300'
+                          }`}
+                        >
+                          {seccion}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <label className="block mt-3 text-sm font-medium text-[#0F172A]">
+                    Secciones adicionales (separadas por coma)
+                    <input
+                      type="text"
+                      value={seccionesExtras}
+                      onChange={(e) => setSeccionesExtras(e.target.value)}
+                      className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                      placeholder="Ej. I, J"
+                    />
+                  </label>
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-[#0F172A]">
+                    Período Escolar Inicial
+                    <input
+                      type="text"
+                      value={createForm.periodo_inicial}
+                      onChange={(e) =>
+                        setCreateForm((prev) => ({ ...prev, periodo_inicial: e.target.value }))
+                      }
+                      className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                      placeholder="2026-2027"
+                    />
+                  </label>
                 </div>
               </div>
 
