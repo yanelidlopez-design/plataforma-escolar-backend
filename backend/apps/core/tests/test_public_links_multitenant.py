@@ -1,6 +1,7 @@
 """Pruebas de aislamiento multi-tenant para los 4 flujos de enlaces públicos."""
 
 from datetime import timedelta
+from unittest.mock import patch
 
 import pytest
 from django.utils import timezone
@@ -28,6 +29,23 @@ from apps.core.models import (
     Usuarios,
 )
 from apps.personal.models import Profesores, RegistroPublicoPersonal
+
+
+def _fecha_laborable():
+    hoy = timezone.localdate()
+    if hoy.weekday() == 5:
+        return hoy - timedelta(days=1)
+    if hoy.weekday() == 6:
+        return hoy - timedelta(days=2)
+    return hoy
+
+
+def _hacer_vigente(config):
+    ahora = timezone.now()
+    ConfiguracionAsistenciaPublica.objects.filter(pk=config.pk).update(
+        fecha_vigencia_inicio=ahora - timedelta(hours=1),
+        fecha_vigencia_fin=ahora + timedelta(hours=1),
+    )
 
 
 def _crear_usuario(nombre_usuario, email, password, rol, institucion):
@@ -76,7 +94,7 @@ class TestPublicLinksMultitenant:
         _crear_usuario('admin.inst1', 'admin1@test.test', 'ClaveSegura-2026!', 'admin', inst1)
         _crear_usuario('admin.inst2', 'admin2@test.test', 'ClaveSegura-2026!', 'admin', inst2)
 
-        hoy = timezone.localdate()
+        hoy = _fecha_laborable()
         periodo_1 = PeriodosAcademicos.objects.create(
             codigo_periodo='2025-2026-I1',
             nombre_periodo='2025-2026 Inst 1',
@@ -157,9 +175,11 @@ class TestPublicLinksMultitenant:
         assert enlace_pers.institucion_id == inst2.pk
 
         # 3. ConfiguracionAsistenciaPublica
-        res_asist = admin2.post('/api/core/asistencia-publica/', {}, format='json')
+        with patch('django.utils.timezone.localdate', return_value=datos['hoy']):
+            res_asist = admin2.post('/api/core/asistencia-publica/', {}, format='json')
         assert res_asist.status_code in (status.HTTP_200_OK, status.HTTP_201_CREATED)
         config_asist = ConfiguracionAsistenciaPublica.objects.get(pk=res_asist.data['id_config'])
+        _hacer_vigente(config_asist)
         assert config_asist.institucion_id == inst2.pk
 
         # 4. CalificacionPublicaEnlace
@@ -186,7 +206,8 @@ class TestPublicLinksMultitenant:
         assert r_pers.data['nombre_institucion'] == inst2.nombre
         assert r_pers.data['municipio'] == 'Miranda'
 
-        r_asist = pub.get(f'/api/core/asistencia-publica/publico/{config_asist.token_acceso}/')
+        with patch('django.utils.timezone.localdate', return_value=datos['hoy']):
+            r_asist = pub.get(f'/api/core/asistencia-publica/publico/{config_asist.token_acceso}/')
         assert r_asist.status_code == status.HTTP_200_OK
         assert r_asist.data['nombre_institucion'] == inst2.nombre
 
@@ -299,16 +320,19 @@ class TestPublicLinksMultitenant:
             activo=True,
             institucion=inst2,
         )
+        _hacer_vigente(config_asist_2)
         pub = APIClient()
-        res_grupos = pub.get(f'/api/academico/asistencia-publica/grupos/?token={config_asist_2.token_acceso}')
+        with patch('django.utils.timezone.localdate', return_value=datos['hoy']):
+            res_grupos = pub.get(f'/api/academico/asistencia-publica/grupos/?token={config_asist_2.token_acceso}')
         assert res_grupos.status_code == status.HTTP_200_OK
         grupo_ids = {g['id_grupo'] for g in res_grupos.data}
         assert grupo_2.id_grupo in grupo_ids
         assert grupo_1.id_grupo not in grupo_ids
 
-        res_alumnos_cross = pub.get(
-            f'/api/academico/asistencia-publica/alumnos/?token={config_asist_2.token_acceso}&grupo_id={grupo_1.id_grupo}'
-        )
+        with patch('django.utils.timezone.localdate', return_value=datos['hoy']):
+            res_alumnos_cross = pub.get(
+                f'/api/academico/asistencia-publica/alumnos/?token={config_asist_2.token_acceso}&grupo_id={grupo_1.id_grupo}'
+            )
         assert res_alumnos_cross.status_code == status.HTTP_404_NOT_FOUND
 
         # Calificación pública de Institución 2

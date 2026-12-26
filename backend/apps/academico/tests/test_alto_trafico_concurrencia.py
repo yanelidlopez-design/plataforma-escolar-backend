@@ -28,6 +28,23 @@ from apps.core.models import (
 )
 
 
+def _fecha_laborable():
+    hoy = timezone.localdate()
+    if hoy.weekday() == 5:
+        return hoy - timedelta(days=1)
+    if hoy.weekday() == 6:
+        return hoy - timedelta(days=2)
+    return hoy
+
+
+def _hacer_vigente(config):
+    ahora = timezone.now()
+    ConfiguracionAsistenciaPublica.objects.filter(pk=config.pk).update(
+        fecha_vigencia_inicio=ahora - timedelta(hours=1),
+        fecha_vigencia_fin=ahora + timedelta(hours=1),
+    )
+
+
 @pytest.fixture
 def tablas_concurrencia(transactional_db, tablas_legacy):
     """Asegura que Inscripciones y Asistencias existan en SQLite y las limpia al salir."""
@@ -80,7 +97,7 @@ class TestAltoTraficoConcurrencia:
         inst, _ = Institucion.objects.get_or_create(
             pk=1, defaults={'nombre': 'Colegio Concurrencia', 'activo': True},
         )
-        hoy = timezone.localdate()
+        hoy = _fecha_laborable()
         periodo = PeriodosAcademicos.objects.create(
             codigo_periodo='2025-2026-CONC',
             nombre_periodo='2025-2026 Concurrencia',
@@ -128,6 +145,7 @@ class TestAltoTraficoConcurrencia:
         config = ConfiguracionAsistenciaPublica.objects.create(
             fecha_dia=hoy, activo=True, institucion=inst,
         )
+        _hacer_vigente(config)
         client = APIClient()
 
         # 1. Crear asistencia masiva para 20 alumnos (consultas O(1), no O(N))
@@ -262,6 +280,7 @@ class TestAltoTraficoConcurrencia:
         config = ConfiguracionAsistenciaPublica.objects.create(
             fecha_dia=hoy, activo=True, institucion=inst,
         )
+        _hacer_vigente(config)
         client = APIClient()
 
         res_1 = client.get(
