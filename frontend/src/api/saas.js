@@ -13,3 +13,6 @@ export const crearInstitucionConAdmin = (payload) =>
 
 export const actualizarInstitucion = (id, payload) =>
   axiosInstance.patch(`/core/saas/instituciones/${id}/`, payload);
+
+export const eliminarInstitucion = (id) =>
+  axiosInstance.delete(`/core/saas/instituciones/${id}/`);

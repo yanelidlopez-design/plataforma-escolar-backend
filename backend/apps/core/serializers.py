@@ -513,6 +513,37 @@ class InstitucionSaaSSerializer(serializers.ModelSerializer):
         return Profesores.objects.filter(institucion_id=obj.pk).count()
 
 
+class MiInstitucionSerializer(serializers.ModelSerializer):
+    configuracion_completa = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Institucion
+        fields = [
+            'id_institucion',
+            'nombre',
+            'codigo_dea',
+            'codigo_estadistico',
+            'codigo_plantel',
+            'municipio',
+            'parroquia',
+            'cdce_estadal',
+            'director_nombre',
+            'director_cedula',
+            'director_cdce_nombre',
+            'director_cdce_cedula',
+            'telefono',
+            'configuracion_completa',
+        ]
+        read_only_fields = ('id_institucion', 'configuracion_completa')
+
+    def get_configuracion_completa(self, obj):
+        return bool(
+            str(obj.codigo_dea or '').strip()
+            and str(obj.municipio or '').strip()
+            and str(obj.director_nombre or '').strip()
+        )
+
+
 class CrearInstitucionConAdminSerializer(serializers.Serializer):
     """Crea una nueva institución junto con su primer usuario Administrador."""
 

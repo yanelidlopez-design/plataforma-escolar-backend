@@ -1,13 +1,21 @@
 """Pruebas unitarias para la API SaaS de SuperAdmin (Fase 3A)."""
 
 import pytest
+from django.db import connection
 from django.test import override_settings
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APIClient
 
-from apps.academico.models import Alumnos, GruposAcademicos
+from apps.academico.models import (
+    Alumnos,
+    Asistencias,
+    Calificaciones,
+    GruposAcademicos,
+    Inscripciones,
+)
 from apps.core.models import GradosAcademicos, Institucion, Usuarios
+from apps.core.services.catalogo_escolar import asegurar_catalogos_base
 from apps.personal.models import Profesores
 
 
@@ -33,9 +41,167 @@ def _login(client, nombre_usuario, password):
     )
 
 
+@pytest.fixture
+def tablas_dashboard(tablas_legacy, transactional_db):
+    if Asistencias._meta.db_table not in connection.introspection.table_names():
+        with connection.schema_editor() as schema_editor:
+            schema_editor.create_model(Asistencias)
+    yield
+    with connection.cursor() as cursor:
+        cursor.execute('PRAGMA foreign_keys = OFF')
+        cursor.execute('DELETE FROM "asistencias"')
+        cursor.execute('PRAGMA foreign_keys = ON')
+
+
+@pytest.fixture
+def tablas_eliminacion(tablas_legacy, transactional_db):
+    with connection.schema_editor() as schema_editor:
+        existentes = set(connection.introspection.table_names())
+        for modelo in (Asistencias, Calificaciones):
+            if modelo._meta.db_table not in existentes:
+                schema_editor.create_model(modelo)
+    yield
+
+
 @pytest.mark.django_db
 class TestSaasSuperAdminAPI:
     """Valida permisos, creación atómica y suspensión de instituciones SaaS."""
+
+    def test_eliminar_institucion_principal_rechazada(self, tablas_eliminacion):
+        inst_root, _ = Institucion.objects.get_or_create(
+            pk=1,
+            defaults={'nombre': 'Plataforma Principal', 'activo': True, 'plan': 'ENTERPRISE'},
+        )
+        _crear_usuario(
+            'dueno.delete',
+            'dueno.delete@gaae.test',
+            'ClaveSegura-2026!',
+            rol='SUPERADMIN',
+            institucion=inst_root,
+        )
+        client = APIClient()
+        login_res = _login(client, 'dueno.delete', 'ClaveSegura-2026!')
+        assert login_res.status_code == status.HTTP_200_OK
+        client.credentials(HTTP_AUTHORIZATION=f'Bearer {login_res.data["access"]}')
+
+        response = client.delete('/api/core/saas/instituciones/1/')
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert Institucion.objects.filter(pk=1).exists()
+
+    def test_eliminar_institucion_secundaria_limpia_datos(self, tablas_eliminacion):
+        inst_root, _ = Institucion.objects.get_or_create(
+            pk=1,
+            defaults={'nombre': 'Plataforma Principal', 'activo': True, 'plan': 'ENTERPRISE'},
+        )
+        inst_secundaria = Institucion.objects.create(
+            nombre='Colegio Secundario',
+            activo=True,
+            plan='ESTANDAR',
+        )
+        _crear_usuario(
+            'dueno.delete2',
+            'dueno.delete2@gaae.test',
+            'ClaveSegura-2026!',
+            rol='SUPERADMIN',
+            institucion=inst_root,
+        )
+        _crear_usuario(
+            'admin.secundaria',
+            'admin.secundaria@colegio.test',
+            'ClaveSegura-2026!',
+            rol='ADMINISTRADOR',
+            institucion=inst_secundaria,
+        )
+        Alumnos.objects.create(
+            institucion=inst_secundaria,
+            primer_nombre='Alumno',
+            primer_apellido='Secundario',
+            tipo_documento_identidad='V',
+            numero_documento_identidad='V-DELETE-001',
+            fecha_nacimiento=timezone.localdate(),
+            genero='Masculino',
+            fecha_inscripcion_inicial=timezone.localdate(),
+            estatus_general='Activo',
+        )
+
+        client = APIClient()
+        login_res = _login(client, 'dueno.delete2', 'ClaveSegura-2026!')
+        assert login_res.status_code == status.HTTP_200_OK
+        client.credentials(HTTP_AUTHORIZATION=f'Bearer {login_res.data["access"]}')
+
+        response = client.delete(
+            f'/api/core/saas/instituciones/{inst_secundaria.pk}/'
+        )
+        assert response.status_code == status.HTTP_204_NO_CONTENT
+        assert not Institucion.objects.filter(pk=inst_secundaria.pk).exists()
+        assert not Usuarios.objects.filter(institucion_id=inst_secundaria.pk).exists()
+        assert not Alumnos.objects.filter(institucion_id=inst_secundaria.pk).exists()
+
+    def test_dashboard_institucion2_aislado_de_datos_institucion1(self, tablas_dashboard):
+        inst1, _ = Institucion.objects.get_or_create(
+            pk=1,
+            defaults={'nombre': 'Colegio Uno', 'activo': True, 'plan': 'ESTANDAR'},
+        )
+        inst2 = Institucion.objects.create(
+            nombre='Colegio Dos',
+            activo=True,
+            plan='ESTANDAR',
+        )
+        asegurar_catalogos_base(institucion_id=inst1.pk)
+        grupo = GruposAcademicos.objects.filter(institucion_id=inst1.pk).first()
+        assert grupo is not None
+
+        alumno = Alumnos.objects.create(
+            institucion=inst1,
+            primer_nombre='Alumno',
+            primer_apellido='Institucion Uno',
+            tipo_documento_identidad='V',
+            numero_documento_identidad='V-DASH-001',
+            fecha_nacimiento=timezone.localdate(),
+            genero='Masculino',
+            fecha_inscripcion_inicial=timezone.localdate(),
+            estatus_general='Activo',
+        )
+        Profesores.objects.create(
+            institucion=inst1,
+            primer_nombre='Personal',
+            primer_apellido='Institucion Uno',
+            cedula='V-PERS-DASH-001',
+            cargo='Profesor',
+        )
+        inscripcion = Inscripciones.objects.create(
+            alumno=alumno,
+            grupo=grupo,
+            estado_inscripcion='Activa',
+        )
+        Asistencias.objects.create(
+            fecha=timezone.localdate(),
+            alumno=alumno,
+            grupo=grupo,
+            estado='P',
+        )
+
+        _crear_usuario(
+            'admin.dashboard.inst2',
+            'admin.dashboard.inst2@colegio.test',
+            'ClaveSegura-2026!',
+            rol='ADMINISTRADOR',
+            institucion=inst2,
+        )
+        client = APIClient()
+        login_res = _login(client, 'admin.dashboard.inst2', 'ClaveSegura-2026!')
+        assert login_res.status_code == status.HTTP_200_OK
+        client.credentials(HTTP_AUTHORIZATION=f'Bearer {login_res.data["access"]}')
+
+        response = client.get('/api/academico/dashboard/estadisticas/')
+        assert response.status_code == status.HTTP_200_OK
+        assert response.json() == {
+            'alumnos_registrados': 0,
+            'personal_registrado': 0,
+            'asistencias_hoy': 0,
+            'inscripciones_activas': 0,
+        }
+        assert inscripcion.pk
 
     def test_creacion_escuela_media_general_genera_catalogo_seleccionado(self, tablas_legacy):
         inst_root = Institucion.objects.create(nombre='Plataforma GAAE', activo=True, plan='ENTERPRISE')

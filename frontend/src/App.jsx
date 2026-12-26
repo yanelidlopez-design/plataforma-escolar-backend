@@ -10,6 +10,7 @@ import ConfiguracionEnlace from './pages/ConfiguracionEnlace';
 import Reportes from './pages/Reportes';
 import BuzonAdmin from './pages/BuzonAdmin';
 import InstitucionesSaaS from './pages/InstitucionesSaaS';
+import ConfiguracionPlantel from './pages/ConfiguracionPlantel';
 import Login from './pages/Login';
 import RecuperarContrasena from './pages/RecuperarContrasena';
 import InscripcionExterna from './pages/InscripcionExterna';
@@ -87,6 +88,7 @@ function App() {
         <Route path="calificaciones" element={<Calificaciones />} />
         <Route path="configuracion-enlace" element={<ConfiguracionEnlace />} />
         <Route path="reportes" element={<Reportes />} />
+        <Route path="configuracion-plantel" element={<ConfiguracionPlantel />} />
         <Route
           path="buzon"
           element={<SuperAdminRoute><BuzonAdmin /></SuperAdminRoute>}

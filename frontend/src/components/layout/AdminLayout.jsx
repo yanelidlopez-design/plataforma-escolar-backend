@@ -4,6 +4,7 @@ import { Menu } from 'lucide-react';
 import { toast } from 'react-toastify';
 import Sidebar from './Sidebar';
 import BotonBuzonFlotante from '../buzon/BotonBuzonFlotante';
+import OnboardingPlantelModal from '../onboarding/OnboardingPlantelModal';
 import { useAuth } from '../../context/AuthContext';
 
 export default function AdminLayout() {
@@ -77,6 +78,7 @@ export default function AdminLayout() {
         >
           <Outlet />
           <BotonBuzonFlotante />
+          <OnboardingPlantelModal />
         </main>
       </div>
     </div>

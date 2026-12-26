@@ -7,12 +7,14 @@ import {
   PauseCircle,
   Plus,
   ShieldCheck,
+  Trash2,
   Users,
   X,
 } from 'lucide-react';
 import {
   actualizarInstitucion,
   crearInstitucionConAdmin,
+  eliminarInstitucion,
   listarInstituciones,
 } from '../api/saas';
 
@@ -63,6 +65,8 @@ export default function InstitucionesSaaS() {
 
   const [editingInst, setEditingInst] = useState(null);
   const [editForm, setEditForm] = useState(INITIAL_EDIT_FORM);
+  const [deletingInst, setDeletingInst] = useState(null);
+  const [deleteConfirmation, setDeleteConfirmation] = useState('');
 
   const cargarInstituciones = async () => {
     setLoading(true);
@@ -185,6 +189,28 @@ export default function InstitucionesSaaS() {
       setEditingInst(null);
     } catch {
       toast.error('No se pudieron guardar los cambios del plantel.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!deletingInst || deleteConfirmation !== deletingInst.nombre) {
+      toast.error('Escribe el nombre exacto de la escuela para confirmar.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      await eliminarInstitucion(deletingInst.id_institucion);
+      setInstituciones((prev) =>
+        prev.filter((item) => item.id_institucion !== deletingInst.id_institucion),
+      );
+      toast.success(`Institución "${deletingInst.nombre}" eliminada correctamente.`);
+      setDeletingInst(null);
+      setDeleteConfirmation('');
+    } catch {
+      toast.error('No se pudo eliminar la institución.');
     } finally {
       setSubmitting(false);
     }
@@ -361,6 +387,20 @@ export default function InstitucionesSaaS() {
                         >
                           <Edit3 className="w-4 h-4" />
                         </button>
+                        {inst.id_institucion !== 1 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDeletingInst(inst);
+                              setDeleteConfirmation('');
+                            }}
+                            className="p-1.5 text-red-500 hover:text-red-700 hover:bg-red-50 rounded-md transition-colors"
+                            title="Eliminar institución"
+                            aria-label={`Eliminar ${inst.nombre}`}
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -850,6 +890,56 @@ export default function InstitucionesSaaS() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {deletingInst && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+          <div className="w-full max-w-md bg-white rounded-xl shadow-xl border border-slate-200">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
+              <h2 className="text-lg font-bold text-red-700">Eliminar institución</h2>
+              <button
+                type="button"
+                onClick={() => setDeletingInst(null)}
+                className="p-1 text-slate-400 hover:text-slate-600 rounded-md"
+                aria-label="Cerrar eliminación"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-6 space-y-4">
+              <p className="text-sm text-slate-600">
+                Esta acción eliminará permanentemente el colegio, incluidos sus alumnos,
+                personal y usuarios asociados. Esta operación no se puede deshacer.
+              </p>
+              <label className="block text-sm font-medium text-[#0F172A]">
+                Escribe <strong>{deletingInst.nombre}</strong> para confirmar
+                <input
+                  type="text"
+                  value={deleteConfirmation}
+                  onChange={(e) => setDeleteConfirmation(e.target.value)}
+                  className="mt-2 w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-500"
+                />
+              </label>
+            </div>
+            <div className="flex justify-end gap-3 px-6 py-4 border-t border-slate-200">
+              <button
+                type="button"
+                onClick={() => setDeletingInst(null)}
+                className="px-4 py-2 text-sm font-medium text-slate-600 bg-slate-100 rounded-lg"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleDelete}
+                disabled={submitting || deleteConfirmation !== deletingInst.nombre}
+                className="px-4 py-2 text-sm font-semibold text-white bg-red-600 hover:bg-red-700 disabled:opacity-60 rounded-lg"
+              >
+                {submitting ? 'Eliminando...' : 'Eliminar Escuela'}
+              </button>
+            </div>
           </div>
         </div>
       )}

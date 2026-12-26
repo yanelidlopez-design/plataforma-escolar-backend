@@ -10,8 +10,12 @@ from django.shortcuts import redirect
 from django.utils import timezone
 from django.utils.encoding import force_bytes, force_str
 from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
-from rest_framework import viewsets, permissions, status
-from rest_framework.generics import ListCreateAPIView, RetrieveUpdateAPIView
+from rest_framework import viewsets, permissions, status, exceptions
+from rest_framework.generics import (
+    ListCreateAPIView,
+    RetrieveUpdateAPIView,
+    RetrieveUpdateDestroyAPIView,
+)
 from rest_framework.exceptions import AuthenticationFailed
 from rest_framework.decorators import (
     action, api_view, authentication_classes, permission_classes, throttle_classes,
@@ -36,8 +40,10 @@ from apps.academico.models import (
 )
 from rest_framework.viewsets import ViewSet
 from django.db import transaction
+from django.core.exceptions import ValidationError
 import re
 import threading
+from .services.institucion_service import eliminar_institucion_completa
 from .serializers import (
     DireccionesSerializer, ConfiguracionPlantelSerializer, PeriodosAcademicosSerializer,
     NivelesEducativosSerializer, TurnosSerializer, GradosAcademicosSerializer,
@@ -54,6 +60,7 @@ from .serializers import (
     CalificacionGuardarInputSerializer,
     InstitucionSaaSSerializer,
     CrearInstitucionConAdminSerializer,
+    MiInstitucionSerializer,
 )
 
 # Permisos globales para los conjuntos de vistas de control del plantel
@@ -1635,7 +1642,7 @@ class InstitucionesSaaSListCreateAPIView(ListCreateAPIView):
 
 
 @swagger_auto_schema(tags=['SaaS SuperAdmin'])
-class InstitucionSaaSDetailAPIView(RetrieveUpdateAPIView):
+class InstitucionSaaSDetailAPIView(RetrieveUpdateDestroyAPIView):
     """
     GET/PATCH /api/core/saas/instituciones/<pk>/ -> Edita datos, plan o estado activo.
     """
@@ -1643,3 +1650,37 @@ class InstitucionSaaSDetailAPIView(RetrieveUpdateAPIView):
     permission_classes = [EsSuperAdmin]
     queryset = Institucion.objects.all()
     serializer_class = InstitucionSaaSSerializer
+
+    def destroy(self, request, *args, **kwargs):
+        institucion = self.get_object()
+        try:
+            eliminar_institucion_completa(institucion)
+        except ValidationError as exc:
+            return Response(
+                {'detail': exc.messages[0]},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class MiInstitucionAPIView(RetrieveUpdateAPIView):
+    permission_classes = [permissions.IsAuthenticated]
+    serializer_class = MiInstitucionSerializer
+
+    def get_object(self):
+        institucion_id = getattr(self.request.user, 'institucion_id', None)
+        if not institucion_id:
+            raise exceptions.NotFound('El usuario no tiene una institución asignada.')
+        try:
+            return Institucion.objects.get(pk=institucion_id)
+        except Institucion.DoesNotExist:
+            raise exceptions.NotFound('Institución no encontrada.')
+
+    def get_permissions(self):
+        if self.request.method == 'PATCH':
+            from apps.core.permissions import EsSuperAdmin
+
+            rol = str(getattr(self.request.user, 'rol', '') or '').upper()
+            if rol not in ('ADMINISTRADOR', 'DIRECTOR', 'SECRETARIO') and not EsSuperAdmin().has_permission(self.request, self):
+                return [permissions.IsAuthenticated(), permissions.DenyAll()]
+        return [permissions.IsAuthenticated()]

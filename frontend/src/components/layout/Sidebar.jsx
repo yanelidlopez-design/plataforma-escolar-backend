@@ -15,6 +15,7 @@ import {
   KeyRound,
   List,
   Building2,
+  School,
 } from 'lucide-react';
 import PasswordChangeModal from '../common/PasswordChangeModal';
 import LogoSistema from '../LogoSistema';
@@ -35,6 +36,8 @@ export default function Sidebar({
   const location = useLocation();
   const { user, logout } = useAuth();
   const [passwordModalOpen, setPasswordModalOpen] = useState(false);
+  const rolPlantel = String(user?.rol || '').toUpperCase();
+  const puedeConfigurarPlantel = ['ADMINISTRADOR', 'DIRECTOR', 'SECRETARIO'].includes(rolPlantel);
 
   const menuItems = [
     { path: '/admin/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
@@ -44,6 +47,9 @@ export default function Sidebar({
     { path: '/admin/dashboard/calificaciones', icon: FileText, label: 'Calificaciones' },
     { path: '/admin/dashboard/configuracion-enlace', icon: ShieldAlert, label: 'Config. Enlaces' },
     { path: '/admin/dashboard/reportes', icon: BarChart3, label: 'Reportes' },
+    ...(puedeConfigurarPlantel
+      ? [{ path: '/admin/dashboard/configuracion-plantel', icon: School, label: 'Configuración Plantel' }]
+      : []),
     ...(user?.es_superadmin === true
       ? [
           { path: '/admin/dashboard/buzon', icon: List, label: 'Buzón y Soporte' },

@@ -118,15 +118,73 @@ def _respuesta_reporte_encolado(modulo, formato, queryset):
 class EstadisticasDashboardAPIView(APIView):
     permission_classes = [EsAdministrador]
 
+    @staticmethod
+    def _es_superadmin(user):
+        rol = str(getattr(user, 'rol', '') or '').upper()
+        return (
+            rol == 'SUPERADMIN'
+            or bool(getattr(user, 'is_superuser', False))
+            or bool(getattr(user, 'es_superadmin', False))
+        )
+
+    @classmethod
+    def _alcance_dashboard(cls, request):
+        es_superadmin = cls._es_superadmin(request.user)
+        institucion_param = request.query_params.get('institucion_id')
+        if es_superadmin and institucion_param is None:
+            return 'global', None
+
+        if es_superadmin and institucion_param:
+            try:
+                return 'institucion', int(institucion_param)
+            except (TypeError, ValueError):
+                institucion_id = getattr(request.user, 'institucion_id', None)
+                return ('institucion', institucion_id) if institucion_id is not None else ('ninguna', None)
+
+        institucion_id = getattr(request.user, 'institucion_id', None)
+        return ('institucion', institucion_id) if institucion_id is not None else ('ninguna', None)
+
+    @staticmethod
+    def _filtro_institucion(campo, institucion_id):
+        if institucion_id is None:
+            return Q()
+        if institucion_id == 1:
+            return Q(**{campo: 1}) | Q(**{f'{campo}__isnull': True})
+        return Q(**{campo: institucion_id})
+
     def get(self, request):
         hoy = timezone.localdate()
+        alcance, institucion_id = self._alcance_dashboard(request)
+
+        alumnos = Alumnos.objects.all()
+        personal = Profesores.objects.all()
+        asistencias = Asistencias.objects.filter(fecha=hoy)
+        inscripciones = Inscripciones.objects.filter(estado_inscripcion='Activa')
+
+        if alcance == 'ninguna':
+            alumnos = alumnos.none()
+            personal = personal.none()
+            asistencias = asistencias.none()
+            inscripciones = inscripciones.none()
+        elif alcance == 'institucion':
+            alumnos = alumnos.filter(
+                self._filtro_institucion('institucion_id', institucion_id)
+            )
+            personal = personal.filter(
+                self._filtro_institucion('institucion_id', institucion_id)
+            )
+            asistencias = asistencias.filter(
+                self._filtro_institucion('alumno__institucion_id', institucion_id)
+            )
+            inscripciones = inscripciones.filter(
+                self._filtro_institucion('alumno__institucion_id', institucion_id)
+            )
+
         return Response({
-            'alumnos_registrados': Alumnos.objects.count(),
-            'personal_registrado': Profesores.objects.count(),
-            'asistencias_hoy': Asistencias.objects.filter(fecha=hoy).count(),
-            'inscripciones_activas': Inscripciones.objects.filter(
-                estado_inscripcion='Activa',
-            ).count(),
+            'alumnos_registrados': alumnos.count(),
+            'personal_registrado': personal.count(),
+            'asistencias_hoy': asistencias.count(),
+            'inscripciones_activas': inscripciones.count(),
         })
 
 
@@ -1464,6 +1522,13 @@ class InscripcionDocenteExternaAPIView(APIView):
         """
         periodo, error = self._validar_periodo(request)
         if error is not None:
+            accept = request.META.get('HTTP_ACCEPT', '')
+            if 'text/html' in accept.lower():
+                return render(
+                    request,
+                    'inscripcion_externa_cerrada.html',
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
             return error
 
         from apps.core.models import Institucion

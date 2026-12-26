@@ -114,6 +114,13 @@ export function AuthProvider({ children }) {
     setUser(null);
   };
 
+  const actualizarNombreInstitucion = (nombre) => {
+    if (!nombre) return;
+    setUser((current) => current
+      ? { ...current, institucion_nombre: nombre }
+      : current);
+  };
+
   const value = {
     user,
     token,
@@ -121,6 +128,7 @@ export function AuthProvider({ children }) {
     login,
     loginDemo,
     logout,
+    actualizarNombreInstitucion,
     loading,
   };
 

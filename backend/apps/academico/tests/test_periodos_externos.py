@@ -648,6 +648,17 @@ def test_formulario_inscripcion_externa_periodo_apagado(api_client, periodo_desa
     assert response.status_code == status.HTTP_400_BAD_REQUEST  # nosec B101
 
 
+@pytest.mark.django_db
+def test_formulario_inscripcion_externa_html_vencido(api_client, periodo_desactivado, tablas_legacy):
+    """Un navegador recibe la pantalla institucional cuando el enlace externo venció."""
+    url = f"{reverse('inscripcion_externa')}?token={periodo_desactivado.token_acceso}"
+    response = api_client.get(url, HTTP_ACCEPT='text/html')
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST  # nosec B101
+    assert 'inscripcion_externa_cerrada.html' in [template.name for template in response.templates]  # nosec B101
+    assert 'Enlace de Inscripción No Disponible' in response.content.decode()  # nosec B101
+
+
 # ---------------------------------------------------------------------------
 # Regresiones: correcciones del formulario de inscripción (tallas, radios,
 # profesor dinámico y guardado con representante sin apellido separado)

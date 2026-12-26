@@ -30,6 +30,7 @@ from .views import (
     demo_login,
     InstitucionesSaaSListCreateAPIView,
     InstitucionSaaSDetailAPIView,
+    MiInstitucionAPIView,
 )
 
 router = DefaultRouter()
@@ -67,5 +68,6 @@ urlpatterns = [
     path('calificacion-publica/guardar/', calificacion_publica_guardar, name='calificacion-publica-guardar'),
     path('saas/instituciones/', InstitucionesSaaSListCreateAPIView.as_view(), name='saas-instituciones-list-create'),
     path('saas/instituciones/<int:pk>/', InstitucionSaaSDetailAPIView.as_view(), name='saas-instituciones-detail'),
+    path('mi-institucion/', MiInstitucionAPIView.as_view(), name='mi-institucion'),
     path('', include(router.urls)),
 ]
