@@ -24,6 +24,10 @@ export const getConstanciaProsecucionAlumno = (alumnoId, periodoEscolar) =>
 export const guardarConstanciaProsecucionAlumno = (alumnoId, data) =>
   axiosInstance.post(`/academico/prosecucion/alumno/${alumnoId}/`, data);
 
+/** Grados académicos (catálogo dinámico desde /core/grados/) */
+export const getGradosAcademicos = () =>
+  axiosInstance.get('/core/grados/');
+
 /** Exportar constancias en lote (Word .docx) */
 export const exportarConstanciasLoteDOCX = ({ grado, seccion, periodo }) =>
   axiosInstance.get('/academico/prosecucion/exportar-lote/', {

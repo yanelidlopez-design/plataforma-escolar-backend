@@ -244,3 +244,46 @@ class TestCalificacionesNumericasAPI:
         )
         assert res_cross.status_code == status.HTTP_404_NOT_FOUND
         assert CalificacionNumerica.objects.filter(institucion=inst2).count() == 0
+
+    def test_descargar_boleta_word_docx_valido(self, tablas_numericas):
+        import io
+        import docx as python_docx
+
+        inst1, inst2, grupo_1, alumno_1 = self._setup_media_general()
+        mate = Materia.objects.get(institucion=inst1, nombre='Matemática')
+        CalificacionNumerica.objects.create(
+            institucion=inst1,
+            alumno=alumno_1,
+            grupo=grupo_1,
+            materia=mate,
+            lapso=1,
+            nota='16.00',
+        )
+
+        client1 = APIClient()
+        _autenticar(client1, 'prof.l1', 'ClaveSegura-2026!')
+        res = client1.get(
+            f'/api/academico/calificaciones-numericas/descargar-boleta/?alumno_id={alumno_1.id_alumno}&grupo_id={grupo_1.id_grupo}'
+        )
+        assert res.status_code == status.HTTP_200_OK
+        assert 'attachment;' in res['Content-Disposition']
+
+        contenido = b''.join(res.streaming_content)
+        doc = python_docx.Document(io.BytesIO(contenido))
+        texto_tablas = '\n'.join(
+            cell.text
+            for table in doc.tables
+            for row in table.rows
+            for cell in row.cells
+        )
+        assert 'Castellano' in texto_tablas
+        assert 'Matemática' in texto_tablas
+        assert 'Orientación y Convivencia' in texto_tablas
+
+        # Aislamiento: inst2 no puede descargar boleta de inst1
+        client2 = APIClient()
+        _autenticar(client2, 'prof.l2', 'ClaveSegura-2026!')
+        res_cross = client2.get(
+            f'/api/academico/calificaciones-numericas/descargar-boleta/?alumno_id={alumno_1.id_alumno}&grupo_id={grupo_1.id_grupo}'
+        )
+        assert res_cross.status_code == status.HTTP_404_NOT_FOUND

@@ -21,6 +21,25 @@ import {
 } from '../../api/calificaciones';
 import axiosInstance from '../../api/axiosInstance';
 import ConstanciaProcesionModal from './ConstanciaProcesionModal';
+import CalificacionesNumericasPanel from './CalificacionesNumericasPanel';
+
+const esGradoMediaGeneral = (grado) => {
+  if (!grado) {
+    return false;
+  }
+  if (typeof grado.orden === 'number' && grado.orden >= 10) {
+    return true;
+  }
+  const nombre = (grado.nombre_grado || '').toLowerCase();
+  return (
+    nombre.includes('7mo')
+    || nombre.includes('8vo')
+    || nombre.includes('9no')
+    || nombre.includes('diversificado')
+    || nombre.includes('año')
+    || nombre.includes('media general')
+  );
+};
 
 const INDICADORES_CUALITATIVOS = [
   { codigo: 'L', nombre: 'Logrado' },
@@ -77,8 +96,20 @@ export default function CalificacionesList() {
   }, []);
 
   // Cargar alumnos y notas según filtros
+  const gradoActual = grados.find((g) => String(g.id_grado) === String(filtros.id_grado));
+  const esMediaGeneral = esGradoMediaGeneral(gradoActual);
+
   const cargarCalificaciones = async () => {
     const modoProsecucion = filtros.id_periodo === 'constancia_prosecucion';
+
+    if (esMediaGeneral) {
+      setAlumnos([]);
+      setNotas({});
+      setCriterios([]);
+      setNivelEducativo('');
+      setError('');
+      return;
+    }
 
     if (!filtros.id_periodo || !filtros.id_grado || !filtros.id_seccion) {
       setAlumnos([]);
@@ -420,7 +451,12 @@ export default function CalificacionesList() {
         </div>
       </div>
 
-      {filtrosCompletos && nivelEducativo === 'INICIAL' ? (
+      {esMediaGeneral && filtros.id_grado && filtros.id_seccion ? (
+        <CalificacionesNumericasPanel
+          gradoId={filtros.id_grado}
+          seccionId={filtros.id_seccion}
+        />
+      ) : filtrosCompletos && nivelEducativo === 'INICIAL' ? (
         <div className="rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-800">
           Educación Inicial se registra mediante informes descriptivos, según la escala pedagógica configurada.
         </div>

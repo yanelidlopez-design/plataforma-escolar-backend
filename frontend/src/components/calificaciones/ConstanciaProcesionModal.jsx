@@ -10,23 +10,8 @@ import {
   getConstanciaProsecucionAlumno,
   guardarConstanciaProsecucionAlumno,
   descargarConstanciaProcesionDOCX,
+  getGradosAcademicos,
 } from '../../api/prosecucion';
-
-const GRADOS_CURSADO = [
-  { valor: 'Primer', label: 'Primer Grado' },
-  { valor: 'Segundo', label: 'Segundo Grado' },
-  { valor: 'Tercer', label: 'Tercer Grado' },
-  { valor: 'Cuarto', label: 'Cuarto Grado' },
-  { valor: 'Quinto', label: 'Quinto Grado' },
-];
-
-const GRADOS_PROMOVIDO = [
-  { valor: 'Segundo', label: 'Segundo Grado' },
-  { valor: 'Tercer', label: 'Tercer Grado' },
-  { valor: 'Cuarto', label: 'Cuarto Grado' },
-  { valor: 'Quinto', label: 'Quinto Grado' },
-  { valor: 'Sexto', label: 'Sexto Grado' },
-];
 
 const LITERALES = ['A', 'B', 'C', 'D', 'E'];
 
@@ -60,6 +45,8 @@ export default function ConstanciaProcesionModal({
   const [error, setError] = useState('');
   const [existeConstancia, setExisteConstancia] = useState(false);
   const [editandoConfig, setEditandoConfig] = useState(false);
+  const [gradosDisponibles, setGradosDisponibles] = useState([]);
+  const [cargandoGrados, setCargandoGrados] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -68,7 +55,27 @@ export default function ConstanciaProcesionModal({
       cargarConstancia();
     }
     cargarConfiguracion();
+    cargarGrados();
   }, [isOpen, alumno]);
+
+  const cargarGrados = async () => {
+    setCargandoGrados(true);
+    try {
+      const resp = await getGradosAcademicos();
+      const datos = Array.isArray(resp.data) ? resp.data : resp.data.results ?? [];
+      setGradosDisponibles(
+        datos.map((g) => ({
+          valor: g.nombre_grado || g.id_grado,
+          label: g.nombre_grado || `Grado ${g.id_grado}`,
+        }))
+      );
+    } catch (e) {
+      // Fallback seguro: sin grados hardcodeados; el select queda vacío.
+      setGradosDisponibles([]);
+    } finally {
+      setCargandoGrados(false);
+    }
+  };
 
   const cargarConstancia = async () => {
     if (!alumno?.id_alumno) return;
@@ -273,11 +280,18 @@ export default function ConstanciaProcesionModal({
                 value={constanciaData.grado_cursado}
                 onChange={(e) => setConstanciaData({ ...constanciaData, grado_cursado: e.target.value })}
                 className="w-full border p-2 rounded text-sm"
+                disabled={cargandoGrados}
               >
                 <option value="">Seleccionar grado</option>
-                {GRADOS_CURSADO.map((g) => (
-                  <option key={g.valor} value={g.valor}>{g.label}</option>
-                ))}
+                {cargandoGrados ? (
+                  <option disabled>Cargando grados…</option>
+                ) : gradosDisponibles.length === 0 ? (
+                  <option disabled>Sin grados disponibles</option>
+                ) : (
+                  gradosDisponibles.map((g) => (
+                    <option key={g.valor} value={g.valor}>{g.label}</option>
+                  ))
+                )}
               </select>
             </div>
             <div>
@@ -309,11 +323,18 @@ export default function ConstanciaProcesionModal({
                 value={constanciaData.promovido_al_grado}
                 onChange={(e) => setConstanciaData({ ...constanciaData, promovido_al_grado: e.target.value })}
                 className="w-full border p-2 rounded text-sm"
+                disabled={cargandoGrados}
               >
                 <option value="">Seleccionar grado</option>
-                {GRADOS_PROMOVIDO.map((g) => (
-                  <option key={g.valor} value={g.valor}>{g.label}</option>
-                ))}
+                {cargandoGrados ? (
+                  <option disabled>Cargando grados…</option>
+                ) : gradosDisponibles.length === 0 ? (
+                  <option disabled>Sin grados disponibles</option>
+                ) : (
+                  gradosDisponibles.map((g) => (
+                    <option key={g.valor} value={g.valor}>{g.label}</option>
+                  ))
+                )}
               </select>
             </div>
             <div>

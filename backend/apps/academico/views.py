@@ -3261,3 +3261,42 @@ class CalificacionNumericaViewSet(TenantQuerysetMixin, viewsets.ModelViewSet):
                 status=status.HTTP_404_NOT_FOUND,
             )
         return Response(boleta, status=status.HTTP_200_OK)
+
+    @action(detail=False, methods=['get'], url_path='descargar-boleta')
+    def descargar_boleta(self, request):
+        from apps.academico.reports_boleta_numerica import generar_docx_boleta_numerica
+
+        alumno_id = request.query_params.get('alumno_id')
+        grupo_id = request.query_params.get('grupo_id')
+        if not alumno_id or not grupo_id:
+            return Response(
+                {'detail': 'Debe indicar alumno_id y grupo_id.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            alumno_id = int(alumno_id)
+            grupo_id = int(grupo_id)
+        except (TypeError, ValueError):
+            return Response(
+                {'detail': 'alumno_id y grupo_id deben ser enteros.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        inst_id = getattr(request.user, 'institucion_id', None) or 1
+        resultado = generar_docx_boleta_numerica(
+            alumno_id=alumno_id,
+            grupo_id=grupo_id,
+            institucion_id=inst_id,
+        )
+        if resultado is None:
+            return Response(
+                {'detail': 'No se encontró el alumno o grupo en esta institución.'},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        docx_buffer, filename = resultado
+        response = FileResponse(
+            docx_buffer,
+            content_type='application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        )
+        response['Content-Disposition'] = f'attachment; filename="{filename}"'
+        return response
