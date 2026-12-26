@@ -83,6 +83,55 @@ class TestSaasSuperAdminAPI:
             .values_list('seccion__nombre_seccion', flat=True)
         ) == {'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'}
 
+    def test_creacion_escuela_con_niveles_y_secciones_personalizadas(self, tablas_legacy):
+        inst_root = Institucion.objects.create(nombre='Plataforma GAAE', activo=True, plan='ENTERPRISE')
+        _crear_usuario(
+            'dueno.catalogo.personalizado',
+            'dueno.catalogo.personalizado@gaae.test',
+            'ClaveSegura-2026!',
+            rol='SUPERADMIN',
+            institucion=inst_root,
+        )
+
+        client = APIClient()
+        login_res = _login(client, 'dueno.catalogo.personalizado', 'ClaveSegura-2026!')
+        assert login_res.status_code == status.HTTP_200_OK
+        client.credentials(HTTP_AUTHORIZATION=f'Bearer {login_res.data["access"]}')
+
+        create_res = client.post(
+            '/api/core/saas/instituciones/',
+            {
+                'nombre': 'U.E. Estructura Personalizada',
+                'admin_nombre_usuario': 'admin.personalizado',
+                'admin_email': 'admin.personalizado@colegio.test',
+                'admin_password': 'ClaveSegura-2026!',
+                'niveles': ['Preescolar', 'Primaria'],
+                'secciones': ['A', 'C', 'I', 'J'],
+                'periodo_inicial': '2027-2028',
+            },
+            format='json',
+        )
+        assert create_res.status_code == status.HTTP_201_CREATED
+        nueva_inst_id = create_res.data['id_institucion']
+
+        grados = GradosAcademicos.objects.filter(institucion_id=nueva_inst_id)
+        assert grados.count() == 9
+        assert set(grados.values_list('nombre_grado', flat=True)) == {
+            'Inicial 1',
+            'Inicial 2',
+            'Inicial 3',
+            '1er Grado',
+            '2do Grado',
+            '3er Grado',
+            '4to Grado',
+            '5to Grado',
+            '6to Grado',
+        }
+
+        grupos = GruposAcademicos.objects.filter(institucion_id=nueva_inst_id)
+        assert grupos.count() == 36
+        assert set(grupos.values_list('seccion__nombre_seccion', flat=True)) == {'A', 'C', 'I', 'J'}
+
     @override_settings(EMAIL_HOST_USER='', EMAIL_WEBHOOK_URL='')
     def test_buzon_solo_superadmin_puede_listar(self, tablas_legacy):
         inst = Institucion.objects.create(nombre='Colegio Buzón', activo=True, plan='ESTANDAR')
