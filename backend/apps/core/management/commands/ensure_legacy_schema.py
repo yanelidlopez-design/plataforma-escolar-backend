@@ -2,6 +2,8 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.db import connection
 
+from apps.core.services.catalogo_escolar import asegurar_catalogos_base
+
 
 LEGACY_REQUIRED_COLUMNS = {
     'direcciones': {'id_direccion', 'calle', 'ciudad', 'estado'},
@@ -58,6 +60,19 @@ class Command(BaseCommand):
         self._warn_missing_legacy_columns()
         self._agregar_columna_id_institucion_si_falta()
         self.stdout.write(self.style.SUCCESS('Esquema legacy verificado (tablas managed=False).'))
+        # Etapa 1: garantizar catálogos educativos base para la institución 1
+        try:
+            resumen = asegurar_catalogos_base(institucion_id=1)
+            self.stdout.write(
+                self.style.SUCCESS(
+                    f'Catálogos educativos base asegurados (institución 1): '
+                    f'{len(resumen["niveles"])} niveles, '
+                    f'{len(resumen["secciones"])} secciones, '
+                    f'{len(resumen["grados"])} grados.'
+                )
+            )
+        except Exception as exc:  # nosec B110 - no fallar el comando por catálogos
+            self.stderr.write(f'[WARN] No se pudieron asegurar catálogos base: {exc}')
 
     def _warn_missing_legacy_columns(self):
         table_names = set(connection.introspection.table_names())

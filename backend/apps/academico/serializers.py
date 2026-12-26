@@ -1,6 +1,8 @@
 import logging
 
+from django.core.cache import cache
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.utils import timezone
 from rest_framework import serializers
 from .models import (
@@ -616,6 +618,7 @@ class AlumnoInscripcionSerializer(serializers.Serializer):
     estado_inscripcion = serializers.CharField(max_length=50, required=False, allow_blank=True, allow_null=True)
     monto_pago = serializers.DecimalField(max_digits=10, decimal_places=2, required=False, allow_null=True)
     referencia_bancaria = serializers.CharField(max_length=100, required=False, allow_blank=True, allow_null=True)
+    submission_token = serializers.CharField(max_length=100, required=False, allow_blank=True, allow_null=True, write_only=True)
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -644,6 +647,12 @@ class AlumnoInscripcionSerializer(serializers.Serializer):
         parentesco = validated_data.pop('parentesco', 'Padre') or 'Padre'
         direccion_data = validated_data.pop('direccion', None)
         id_grupo = validated_data.pop('id_grupo')
+        submission_token = (validated_data.pop('submission_token', None) or '').strip()
+        if submission_token:
+            if not cache.add(f'inscripcion_token_{submission_token}', True, 600):
+                raise serializers.ValidationError({
+                    'submission_token': 'Este formulario ya fue enviado o está siendo procesado.',
+                })
         periodo_externo = self.context.get('periodo_inscripcion_externa')
         inscripcion_externa = bool(periodo_externo)
         if inscripcion_externa:
@@ -679,6 +688,27 @@ class AlumnoInscripcionSerializer(serializers.Serializer):
                 if grupo is None:
                     raise serializers.ValidationError({
                         'id_grupo': 'El grupo seleccionado no está disponible para inscripción.',
+                    })
+
+                target_inst_id = (
+                    validated_data.get('institucion_id')
+                    or getattr(grupo, 'institucion_id', None)
+                    or 1
+                )
+                cedula_escolar = (validated_data.get('cedula_escolar') or '').strip()
+                num_doc = (validated_data.get('numero_documento_identidad') or '').strip()
+                doc_q = Q()
+                if cedula_escolar:
+                    doc_q |= Q(alumno__cedula_escolar=cedula_escolar)
+                if num_doc:
+                    doc_q |= Q(alumno__numero_documento_identidad=num_doc)
+                if doc_q and Inscripciones.objects.filter(
+                    doc_q,
+                    alumno__institucion_id=target_inst_id,
+                    estado_inscripcion='Activa',
+                ).filter(Q(grupo=grupo) | Q(grupo__periodo_id=grupo.periodo_id)).exists():
+                    raise serializers.ValidationError({
+                        'detail': 'Este estudiante ya se encuentra inscrito en este grupo/período.',
                     })
 
                 # 1) Resolver representante de forma idempotente por cédula.
@@ -727,6 +757,8 @@ class AlumnoInscripcionSerializer(serializers.Serializer):
 
             return inscripcion
 
+        except serializers.ValidationError:
+            raise
         except Exception as exc:
             logger.debug('Error en inscripción anidada con representante', exc_info=True)
             raise serializers.ValidationError(

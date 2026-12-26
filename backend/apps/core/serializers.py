@@ -12,6 +12,7 @@ from .models import (
 )
 from apps.personal.models import RegistroPublicoPersonal, Profesores
 from apps.academico.models import ConfiguracionInstitucional, Alumnos
+from apps.core.services.catalogo_escolar import asegurar_catalogos_base
 
 
 def _validate_password(value, user=None):
@@ -558,6 +559,13 @@ class CrearInstitucionConAdminSerializer(serializers.Serializer):
             )
             usuario.set_password(admin_password)
             usuario.save()
+
+        # Etapa 1: cada nueva institución SaaS nace con sus catálogos base
+        # (3 niveles, 8 secciones A–H y 14 grados Preescolar a 2do Diversificado).
+        try:
+            asegurar_catalogos_base(institucion.id_institucion)
+        except Exception:  # nosec B110 - no fallar la creación de la escuela
+            pass
 
         self._admin_creado = usuario
         return institucion

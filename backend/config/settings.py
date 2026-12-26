@@ -108,6 +108,17 @@ TEMPLATES = [
 
 WSGI_APPLICATION = 'config.wsgi.application'
 
+CACHES = {
+    'default': {
+        'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+        'LOCATION': 'plataforma-escolar-cache',
+        'TIMEOUT': 60,
+        'OPTIONS': {
+            'MAX_ENTRIES': 1000,
+        },
+    }
+}
+
 # --- Base de datos (MariaDB / MySQL en Layerbase) -----------------------
 # Se prefiere DATABASE_URL (connection string completa de Layerbase).
 # dj-database-url no consume el parámetro ?ssl-mode=REQUIRED de la URL, por lo

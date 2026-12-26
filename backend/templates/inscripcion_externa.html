@@ -91,6 +91,7 @@
     <div id="msg" class="msg"></div>
 
     <form id="formInscripcion">
+      <input type="hidden" name="submission_token" id="submissionToken">
       <!-- 1. Datos Personales del Alumno -->
       <fieldset>
         <legend>Datos Personales del Alumno</legend>
@@ -517,6 +518,16 @@
       var msgBox = document.getElementById('msg');
       var tipoDiscapacidad = document.getElementById('divTipoDiscapacidad');
       var token = new URLSearchParams(location.search).get('token') || '{{ token }}';
+      var submissionTokenInput = document.getElementById('submissionToken');
+      function generarSubmissionToken() {
+        if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+          return window.crypto.randomUUID();
+        }
+        return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+      }
+      if (submissionTokenInput) {
+        submissionTokenInput.value = generarSubmissionToken();
+      }
 
       // Mostrar/ocultar campo tipo discapacidad según la radio.
       form.querySelectorAll('input[name="discapacidad"]').forEach(function (r) {
@@ -627,11 +638,12 @@
           fecha_inscripcion: d.get('fecha_inscripcion') ? d.get('fecha_inscripcion') + 'T09:00:00' : null,
           estado_inscripcion: nuloSiVacio(d.get('estado_inscripcion')) || 'Activa',
           monto_pago: numSiVacio(d.get('monto_pago')),
-          referencia_bancaria: nuloSiVacio(d.get('referencia_bancaria'))
+          referencia_bancaria: nuloSiVacio(d.get('referencia_bancaria')),
+          submission_token: d.get('submission_token') || (submissionTokenInput ? submissionTokenInput.value : null)
         };
 
         btn.disabled = true;
-        loader.classList.add('on');
+        btn.innerHTML = 'Procesando inscripción... <span id="loader" class="loader on">⏳</span>';
         msgBox.style.display = 'none';
 
         fetch('/api/academico/inscripcion-externa/?token=' + encodeURIComponent(token), {
@@ -651,6 +663,9 @@
           .then(function (res) {
             if (res.ok && res.body && res.body.success) {
               form.reset();
+              if (submissionTokenInput) {
+                submissionTokenInput.value = generarSubmissionToken();
+              }
               mostrar('ok', '✅ ' + (res.body.message || 'Inscripción registrada exitosamente.'));
             } else if (res.body) {
               var detalle = res.body.error || res.body.errors || 'Revisa los datos ingresados.';
@@ -664,7 +679,7 @@
           })
           .finally(function () {
             btn.disabled = false;
-            loader.classList.remove('on');
+            btn.innerHTML = 'Guardar inscripción <span id="loader" class="loader">⏳</span>';
           });
       });
     })();

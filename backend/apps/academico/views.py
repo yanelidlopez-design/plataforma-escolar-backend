@@ -16,6 +16,7 @@ from django.shortcuts import render
 from django.conf import settings
 from django.utils import timezone
 from django.utils.text import get_valid_filename
+from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import ProtectedError, Prefetch, Q
@@ -1461,49 +1462,58 @@ class InscripcionDocenteExternaAPIView(APIView):
             return error
 
         from apps.core.models import Institucion
+        token = request.query_params.get('token') or ''
         institucion_id = periodo.institucion_id or 1
-        institucion = periodo.institucion or Institucion.objects.filter(pk=1).first()
-        nombre_institucion = getattr(institucion, 'nombre', None) or 'Plataforma Escolar'
+        cache_key = f'inscripcion_catalogo_inst_{institucion_id}_tok_{token}'
+        cached = cache.get(cache_key)
 
-        # Grupos disponibles para el selector, con etiqueta legible (aislados por institución).
-        grupos = (
-            GruposAcademicos.objects
-            .select_related('grado', 'seccion', 'turno', 'nivel')
-            .filter(periodo__activo=True, periodo__institucion_id=institucion_id)
-            .order_by('nivel__nombre_nivel', 'grado__orden', 'seccion__nombre_seccion')
-        )
-        grupos_data = [
-            {
-                'id': g.id_grupo,
-                'etiqueta': (
-                    f"{g.grado.nombre_grado} '{g.seccion.nombre_seccion}'"
-                    f" — {g.turno.nombre_turno}"
-                    + (f" ({g.nivel.nombre_nivel})" if g.nivel else '')
-                ),
-            }
-            for g in grupos
-        ]
+        if cached is None:
+            institucion = periodo.institucion or Institucion.objects.filter(pk=1).first()
+            nombre_institucion = getattr(institucion, 'nombre', None) or 'Plataforma Escolar'
 
-        # Personal del plantel para el selector de "Profesor Encargado".
-        # Se consulta en cada GET: el combo se actualiza solo cuando se
-        # agregan más profesores en la plataforma (no es estático).
-        profesores_data = [
-            {
-                'id': p.id_profesor,
-                'nombre': f"{p.primer_nombre} {p.primer_apellido}".strip(),
+            # Grupos disponibles para el selector, con etiqueta legible (aislados por institución).
+            grupos = (
+                GruposAcademicos.objects
+                .select_related('grado', 'seccion', 'turno', 'nivel')
+                .filter(periodo__activo=True, periodo__institucion_id=institucion_id)
+                .order_by('nivel__nombre_nivel', 'grado__orden', 'seccion__nombre_seccion')
+            )
+            grupos_data = [
+                {
+                    'id': g.id_grupo,
+                    'etiqueta': (
+                        f"{g.grado.nombre_grado} '{g.seccion.nombre_seccion}'"
+                        f" — {g.turno.nombre_turno}"
+                        + (f" ({g.nivel.nombre_nivel})" if g.nivel else '')
+                    ),
+                }
+                for g in grupos
+            ]
+
+            profesores_data = [
+                {
+                    'id': p.id_profesor,
+                    'nombre': f"{p.primer_nombre} {p.primer_apellido}".strip(),
+                }
+                for p in Profesores.objects.filter(institucion_id=institucion_id).order_by('primer_nombre', 'primer_apellido')
+            ]
+
+            cached = {
+                'nombre_institucion': nombre_institucion,
+                'grupos': grupos_data,
+                'profesores': profesores_data,
             }
-            for p in Profesores.objects.filter(institucion_id=institucion_id).order_by('primer_nombre', 'primer_apellido')
-        ]
+            cache.set(cache_key, cached, 60)
 
         return render(
             request,
             'inscripcion_externa.html',
             {
                 'periodo': periodo,
-                'nombre_institucion': nombre_institucion,
-                'grupos': grupos_data,
-                'profesores': profesores_data,
-                'token': request.query_params.get('token'),
+                'nombre_institucion': cached['nombre_institucion'],
+                'grupos': cached['grupos'],
+                'profesores': cached['profesores'],
+                'token': token,
             },
         )
 
@@ -2326,6 +2336,12 @@ class AsistenciaPublicaGruposAPIView(APIView):
                 status=status.HTTP_401_UNAUTHORIZED,
             )
 
+        inst_id = config.institucion_id or 1
+        cache_key = f'asistencia_grupos_inst_{inst_id}_tok_{config.token_acceso}_dia_{config.fecha_dia}'
+        cached_data = cache.get(cache_key)
+        if cached_data is not None:
+            return Response(cached_data)
+
         grupos = _grupos_autorizados_por_enlace(config).select_related(
             'grado', 'seccion', 'turno'
         )
@@ -2341,6 +2357,7 @@ class AsistenciaPublicaGruposAPIView(APIView):
         ]
         serializer = GrupoPublicoSerializer(data=data, many=True)
         serializer.is_valid(raise_exception=True)
+        cache.set(cache_key, serializer.data, 60)
         return Response(serializer.data)
 
 
@@ -2462,50 +2479,59 @@ class RegistrarAsistenciaPublicaAPIView(APIView):
         datos_validados = []
         alumnos_vistos = set()
 
+        for indice, item in enumerate(asistencias):
+            if not isinstance(item, dict):
+                errores.append({
+                    'indice': indice,
+                    'errores': 'Cada asistencia debe ser un objeto.',
+                })
+                continue
+
+            serializer = RegistroAsistenciaInputSerializer(data=item)
+            if not serializer.is_valid():
+                errores.append({
+                    'id_alumno': item.get('id_alumno'),
+                    'errores': serializer.errors,
+                })
+                continue
+
+            datos = serializer.validated_data
+            alumno_id = datos['id_alumno']
+            if datos['fecha'] != config.fecha_dia:
+                errores.append({
+                    'id_alumno': alumno_id,
+                    'errores': {'fecha': ['La fecha no corresponde al enlace de asistencia.']},
+                })
+                continue
+            if alumno_id in alumnos_vistos:
+                errores.append({
+                    'id_alumno': alumno_id,
+                    'errores': {'id_alumno': ['El alumno está repetido en la solicitud.']},
+                })
+                continue
+            alumnos_vistos.add(alumno_id)
+            datos_validados.append(datos)
+
+        if errores:
+            return Response(
+                {'detail': 'No se registró ninguna asistencia.', 'errores': errores},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         with transaction.atomic():
-            for indice, item in enumerate(asistencias):
-                if not isinstance(item, dict):
-                    errores.append({
-                        'indice': indice,
-                        'errores': 'Cada asistencia debe ser un objeto.',
-                    })
-                    continue
-
-                serializer = RegistroAsistenciaInputSerializer(data=item)
-                if not serializer.is_valid():
-                    errores.append({
-                        'id_alumno': item.get('id_alumno'),
-                        'errores': serializer.errors,
-                    })
-                    continue
-
-                datos = serializer.validated_data
-                alumno_id = datos['id_alumno']
-                if datos['fecha'] != config.fecha_dia:
-                    errores.append({
-                        'id_alumno': alumno_id,
-                        'errores': {'fecha': ['La fecha no corresponde al enlace de asistencia.']},
-                    })
-                    continue
-                if alumno_id in alumnos_vistos:
-                    errores.append({
-                        'id_alumno': alumno_id,
-                        'errores': {'id_alumno': ['El alumno está repetido en la solicitud.']},
-                    })
-                    continue
-                alumnos_vistos.add(alumno_id)
-
-                if not Inscripciones.objects.filter(
+            # 1 sola consulta para validar pertenencia de todos los alumnos al grupo
+            alumnos_inscritos = set(
+                Inscripciones.objects.filter(
                     grupo=grupo,
-                    alumno_id=alumno_id,
                     estado_inscripcion='Activa',
-                ).exists():
+                ).values_list('alumno_id', flat=True)
+            )
+            for datos in datos_validados:
+                if datos['id_alumno'] not in alumnos_inscritos:
                     errores.append({
-                        'id_alumno': alumno_id,
+                        'id_alumno': datos['id_alumno'],
                         'errores': {'id_alumno': ['El alumno no pertenece al grupo autorizado.']},
                     })
-                    continue
-                datos_validados.append(datos)
 
             if errores:
                 return Response(
@@ -2513,23 +2539,42 @@ class RegistrarAsistenciaPublicaAPIView(APIView):
                     status=status.HTTP_400_BAD_REQUEST,
                 )
 
-            creados = 0
-            actualizados = 0
-            for datos in datos_validados:
-                obj, created = Asistencias.objects.update_or_create(
-                    alumno_id=datos['id_alumno'],
+            # 1 sola consulta para obtener registros de asistencia existentes del día
+            existentes = {
+                a.alumno_id: a
+                for a in Asistencias.objects.filter(
                     grupo=grupo,
-                    fecha=datos['fecha'],
-                    defaults={'estado': datos['estado']},
+                    fecha=config.fecha_dia,
+                    alumno_id__in=alumnos_vistos,
                 )
-                if created:
-                    creados += 1
+            }
+
+            por_crear = []
+            por_actualizar = []
+            for datos in datos_validados:
+                alumno_id = datos['id_alumno']
+                existente = existentes.get(alumno_id)
+                if existente is None:
+                    por_crear.append(
+                        Asistencias(
+                            alumno_id=alumno_id,
+                            grupo=grupo,
+                            fecha=datos['fecha'],
+                            estado=datos['estado'],
+                        )
+                    )
                 else:
-                    actualizados += 1
+                    existente.estado = datos['estado']
+                    por_actualizar.append(existente)
+
+            if por_crear:
+                Asistencias.objects.bulk_create(por_crear)
+            if por_actualizar:
+                Asistencias.objects.bulk_update(por_actualizar, ['estado'])
 
         return Response({
-            'creados': creados,
-            'actualizados': actualizados,
+            'creados': len(por_crear),
+            'actualizados': len(por_actualizar),
         }, status=status.HTTP_200_OK)
 
 
